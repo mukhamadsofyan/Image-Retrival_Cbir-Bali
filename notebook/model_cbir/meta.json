@@ -1,7 +1,8 @@
 {
-  "format_version": 1,
-  "created": "2026-11-17T13:43:08",
-  "n_gallery": 4362,
+  "format_version": 2,
+  "created": "2026-12-02T09:40:03",
+  "n_gallery": 4710,
+  "web_include_test": true,
   "classes": [
     "Topeng Barong Bangkung",
     "Topeng Barong Ket",
@@ -20,6 +21,13 @@
   "unit_mode": "image",
   "random_seed": 42,
   "default_scenario": "s2b_praproses_otomatis",
+  "blocks": [
+    "hsv",
+    "hog",
+    "hu",
+    "lbp"
+  ],
+  "min_weight_block": 0.1,
   "features": {
     "IMAGE_SIZE": [
       128,
@@ -59,27 +67,27 @@
       "zscore": true,
       "weights": {
         "w1": {
-          "hsv": 0.3,
+          "hsv": 0.2,
           "hog": 0.7,
-          "hu": 0.0
+          "hu": 0.1
         },
         "w2": {
-          "hsv": 0.3,
-          "hog": 0.7,
-          "hu": 0.0,
-          "lbp": 0.0
-        },
-        "w2m": {
           "hsv": 0.2,
           "hog": 0.6,
           "hu": 0.1,
           "lbp": 0.1
+        },
+        "w2m": {
+          "hsv": 0.3,
+          "hog": 0.7,
+          "hu": 0.0,
+          "lbp": 0.0
         }
       },
       "val_mAP_strict": {
-        "model1": 31.156188562807287,
-        "model2": 31.156188562807287,
-        "model2b": 30.528216533409786
+        "model1": 30.99504422511431,
+        "model2": 30.528216533409786,
+        "model2b": 31.156188562807287
       }
     },
     "s2_praproses_penuh": {
@@ -87,27 +95,27 @@
       "zscore": true,
       "weights": {
         "w1": {
-          "hsv": 0.3,
+          "hsv": 0.2,
           "hog": 0.7,
-          "hu": 0.0
+          "hu": 0.1
         },
         "w2": {
-          "hsv": 0.3,
-          "hog": 0.7,
-          "hu": 0.0,
-          "lbp": 0.0
-        },
-        "w2m": {
           "hsv": 0.2,
           "hog": 0.6,
           "hu": 0.1,
           "lbp": 0.1
+        },
+        "w2m": {
+          "hsv": 0.3,
+          "hog": 0.7,
+          "hu": 0.0,
+          "lbp": 0.0
         }
       },
       "val_mAP_strict": {
-        "model1": 34.54651262574409,
-        "model2": 34.54651262574409,
-        "model2b": 33.78111994764443
+        "model1": 34.53309375874426,
+        "model2": 33.78111994764443,
+        "model2b": 34.54651262574409
       }
     }
   }

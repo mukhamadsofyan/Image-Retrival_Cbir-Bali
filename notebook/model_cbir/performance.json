@@ -1,0 +1,323 @@
+{
+  "n_queries": 348,
+  "min_weight_block": 0.1,
+  "feedback_rounds": 3,
+  "random": {
+    "P@10": 7.442528735632184,
+    "mAP": 7.883825821441701
+  },
+  "scenarios": {
+    "s1_resize_saja": {
+      "baseline": {
+        "P@10": 68.27586206896552,
+        "mAP": 24.371965716539005,
+        "P@5": 75.40229885057471
+      },
+      "baseline_tuned": {
+        "P@10": 71.0919540229885,
+        "mAP": 23.60781926321441,
+        "P@5": 77.06896551724138
+      },
+      "model1": {
+        "P@10": 70.7183908045977,
+        "mAP": 25.895802963368123,
+        "P@5": 76.0919540229885
+      },
+      "model2": {
+        "P@10": 69.77011494252874,
+        "mAP": 25.61754179386944,
+        "P@5": 76.20689655172414
+      },
+      "model2_free": {
+        "P@10": 70.7183908045977,
+        "mAP": 25.895802963368123,
+        "P@5": 76.0919540229885
+      },
+      "weights": {}
+    },
+    "s2_praproses_penuh": {
+      "baseline": {
+        "P@10": 72.98850574712644,
+        "mAP": 30.37674555900503,
+        "P@5": 79.48275862068965
+      },
+      "baseline_tuned": {
+        "P@10": 75.20114942528735,
+        "mAP": 31.14700117601056,
+        "P@5": 79.94252873563218
+      },
+      "model1": {
+        "P@10": 76.72413793103448,
+        "mAP": 35.1181074953493,
+        "P@5": 83.16091954022988
+      },
+      "model2": {
+        "P@10": 75.94827586206897,
+        "mAP": 34.23435382697253,
+        "P@5": 82.41379310344827
+      },
+      "model2_free": {
+        "P@10": 77.35632183908046,
+        "mAP": 35.278877240612886,
+        "P@5": 82.8735632183908
+      },
+      "weights": {
+        "w1": {
+          "hsv": 0.2,
+          "hog": 0.7,
+          "hu": 0.1
+        },
+        "w2": {
+          "hsv": 0.2,
+          "hog": 0.6,
+          "hu": 0.1,
+          "lbp": 0.1
+        }
+      }
+    },
+    "s2b_praproses_otomatis": {
+      "baseline": {
+        "P@10": 67.01149425287356,
+        "mAP": 28.36710402394779,
+        "P@5": 73.73563218390805
+      },
+      "baseline_tuned": {
+        "P@10": 71.03448275862068,
+        "mAP": 29.66461908672912,
+        "P@5": 77.35632183908046
+      },
+      "model1": {
+        "P@10": 71.92528735632185,
+        "mAP": 31.71120944555724,
+        "P@5": 76.83908045977012
+      },
+      "model2": {
+        "P@10": 70.74712643678161,
+        "mAP": 31.190405827178104,
+        "P@5": 76.37931034482759
+      },
+      "model2_free": {
+        "P@10": 72.44252873563218,
+        "mAP": 32.1058688491272,
+        "P@5": 78.50574712643679
+      },
+      "weights": {
+        "w1": {
+          "hsv": 0.2,
+          "hog": 0.7,
+          "hu": 0.1
+        },
+        "w2": {
+          "hsv": 0.2,
+          "hog": 0.6,
+          "hu": 0.1,
+          "lbp": 0.1
+        }
+      }
+    }
+  },
+  "ablation_scenario": "s2b_praproses_otomatis",
+  "ablation": [
+    {
+      "name": "HSV saja",
+      "mAP": 18.0307184967359
+    },
+    {
+      "name": "HOG saja",
+      "mAP": 29.995721798586757
+    },
+    {
+      "name": "Hu Moments saja",
+      "mAP": 10.041273733796087
+    },
+    {
+      "name": "LBP saja",
+      "mAP": 13.493652590838764
+    },
+    {
+      "name": "HSV + HOG (bobot sama)",
+      "mAP": 29.36643120294939
+    },
+    {
+      "name": "HSV + HOG + Hu (bobot sama)",
+      "mAP": 26.049616918555788
+    },
+    {
+      "name": "HSV + HOG + Hu + LBP (bobot sama)",
+      "mAP": 25.049826320562502
+    },
+    {
+      "name": "Model 1: HSV + HOG + Hu (bobot validasi)",
+      "mAP": 31.71120944555724
+    },
+    {
+      "name": "Model 2: Model 1 + LBP (bobot validasi)",
+      "mAP": 31.190405827178104
+    },
+    {
+      "name": "Model 2b (tambahan): bobot bebas, boleh 0 (bobot validasi)",
+      "mAP": 32.1058688491272
+    }
+  ],
+  "per_class": [
+    {
+      "label": "Topeng Barong Bangkung",
+      "model2": 68.96551724137932,
+      "baseline": 51.72413793103448
+    },
+    {
+      "label": "Topeng Barong Ket",
+      "model2": 71.6,
+      "baseline": 68.8
+    },
+    {
+      "label": "Topeng Barong Macan",
+      "model2": 73.57142857142857,
+      "baseline": 81.42857142857143
+    },
+    {
+      "label": "Topeng Bujuh",
+      "model2": 68.51851851851852,
+      "baseline": 65.55555555555556
+    },
+    {
+      "label": "Topeng Dalem Arsa Wijaya",
+      "model2": 67.03703703703704,
+      "baseline": 65.92592592592592
+    },
+    {
+      "label": "Topeng Jauk Keras",
+      "model2": 73.2,
+      "baseline": 74.8
+    },
+    {
+      "label": "Topeng Jauk Manis",
+      "model2": 89.61538461538461,
+      "baseline": 75.0
+    },
+    {
+      "label": "Topeng Keras",
+      "model2": 63.46153846153846,
+      "baseline": 58.84615384615385
+    },
+    {
+      "label": "Topeng Penasar",
+      "model2": 73.2258064516129,
+      "baseline": 74.83870967741936
+    },
+    {
+      "label": "Topeng Sidakarya",
+      "model2": 88.51851851851852,
+      "baseline": 90.74074074074076
+    },
+    {
+      "label": "Topeng Telek",
+      "model2": 66.53846153846153,
+      "baseline": 53.07692307692308
+    },
+    {
+      "label": "Topeng Tua",
+      "model2": 91.15384615384616,
+      "baseline": 93.84615384615384
+    },
+    {
+      "label": "Topeng Wijil",
+      "model2": 94.0,
+      "baseline": 96.4
+    }
+  ],
+  "feedback": {
+    "rounds": [
+      0,
+      1,
+      2,
+      3
+    ],
+    "rf_mAP": [
+      34.23435877961024,
+      35.89089168846949,
+      37.16006544721255,
+      37.72723384727789
+    ],
+    "control_mAP": [
+      34.23435877961024,
+      31.85320516949818,
+      30.333634324126283,
+      29.1374367330143
+    ]
+  },
+  "feedback_diff": {
+    "diff": 9.00176617125565,
+    "lo": 8.075810366078079,
+    "hi": 9.938533504589536,
+    "scope": "Skenario 2b (tanpa kotak anotasi), semua kueri"
+  },
+  "robust": {
+    "scenario": "s2b_praproses_otomatis (citra mentah)",
+    "cases": [
+      "Tanpa perturbasi",
+      "Rotasi ±15°",
+      "Kecerahan ±30%",
+      "Skala 0,8 kali",
+      "Pemotongan tepi 20%"
+    ],
+    "baseline": [
+      30.151070565895,
+      23.26070436583004,
+      29.77793616820898,
+      16.72003852637808,
+      21.690254511525392
+    ],
+    "model1": [
+      34.84857280329615,
+      25.79222426211848,
+      34.33330404439904,
+      18.69927801425108,
+      24.480190717264797
+    ],
+    "model2": [
+      34.12839397887301,
+      25.32312823843819,
+      33.59023518635289,
+      18.654754638689177,
+      24.343809657724947
+    ]
+  },
+  "claims": [
+    {
+      "text": "Model 1 lebih baik dari baseline (bobot sama)",
+      "diff": 3.344105421609445,
+      "lo": 2.3943255919607003,
+      "hi": 4.222753457746811,
+      "ok": true
+    },
+    {
+      "text": "Model 1 lebih baik dari baseline dengan bobot dituning",
+      "diff": 2.046590358828115,
+      "lo": 0.7758105215175763,
+      "hi": 3.251971333578332,
+      "ok": true
+    },
+    {
+      "text": "Warna menambah dibanding HOG saja",
+      "diff": 1.715487646970483,
+      "lo": 1.3446504406348685,
+      "hi": 2.120256157078479,
+      "ok": true
+    },
+    {
+      "text": "Umpan balik lebih baik dari kontrol",
+      "diff": 9.00176617125565,
+      "lo": 8.075810366078079,
+      "hi": 9.938533504589536,
+      "ok": true
+    },
+    {
+      "text": "Tekstur (LBP) menambah ketepatan: Model 2 dibanding Model 1",
+      "diff": -0.5208036183791368,
+      "lo": -0.6809728341533665,
+      "hi": -0.3584150602489493,
+      "ok": false
+    }
+  ]
+}

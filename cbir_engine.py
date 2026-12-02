@@ -176,6 +176,9 @@ class CBIRModel:
     def __init__(self, model_dir, meta, gallery, scenarios, thumbs_dir):
         self.model_dir, self.meta, self.gallery, self._sc, self.thumbs_dir = Path(model_dir), meta, gallery, scenarios, thumbs_dir
         self.scenario = None
+        # batas bobot minimum tiap blok (notebook baru: LBP dan Hu tidak boleh 0); model lama tidak punya kunci ini -> 0
+        self.min_weight = float(meta.get("min_weight_block", 0.0))
+        self.performance = None          # diisi load() dari performance.json bila ada
         self.use_scenario(meta["default_scenario"])
 
     # ---- memuat ----
@@ -197,6 +200,9 @@ class CBIRModel:
             z = np.load(model_dir / f"index_{tag}.npz")
             scenarios[tag] = {k: z[k] for k in z.files}
         m = cls(model_dir, meta, gallery, scenarios, model_dir / "thumbs")
+        pf = model_dir / "performance.json"
+        if pf.exists():
+            m.performance = json.loads(pf.read_text(encoding="utf-8"))
         if scenario:
             m.use_scenario(scenario)
         return m
@@ -212,7 +218,8 @@ class CBIRModel:
         return self.gallery["label"].tolist()
 
     def default_weights(self, model="w2"):
-        """Bobot hasil validasi. 'w1' = Model 1, 'w2' = Model 2 (usulan), 'w2m' = Model 2b (semua blok aktif)."""
+        """Bobot hasil validasi. 'w1' = Model 1, 'w2' = Model 2 (usulan; semua blok >= min_weight),
+        'w2m' = Model 2b (pembanding: bobot bebas, boleh 0)."""
         return dict(self.info["weights"][model])
 
     def weights_from_ui(self, w_warna, w_bentuk, w_tekstur, model="w2"):
@@ -220,11 +227,21 @@ class CBIRModel:
         w = self.default_weights(model)
         shape_tot = w["hog"] + w["hu"]
         hog_share = (w["hog"] / shape_tot) if shape_tot > 0 else 1.0
+        # tiap kelompok fitur (warna, bentuk, tekstur) dijaga >= bobot minimum model, jadi tidak ada fitur yang mati
+        w_warna, w_bentuk, w_tekstur = (max(float(x), self.min_weight) for x in (w_warna, w_bentuk, w_tekstur))
         tot = float(w_warna + w_bentuk + w_tekstur)
         if tot <= 0:
             return w
         a, b, c = w_warna / tot, w_bentuk / tot, w_tekstur / tot
         return {"hsv": a, "hog": b * hog_share, "hu": b * (1 - hog_share), "lbp": c}
+
+    def weights_from_blocks(self, w_hsv, w_hog, w_hu, w_lbp):
+        """Slider empat fitur (HSV, HOG, Hu, LBP) -> bobot blok ternormalisasi; tiap blok dijaga >= bobot minimum model."""
+        v = [max(float(x), self.min_weight) for x in (w_hsv, w_hog, w_hu, w_lbp)]
+        tot = sum(v)
+        if tot <= 0:
+            return self.default_weights()
+        return {b: x / tot for b, x in zip(BLOCKS, v)}
 
     # ---- pencarian ----
     def _normalize_query(self, raw):

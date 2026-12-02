@@ -22,8 +22,8 @@ from cbir_engine import BLOCKS, CBIRModel, decode_image, preprocess
 BASE = Path(__file__).parent
 TOP_K = 10
 GOLD, IVORY, SAGE, TEAL, LAV, LINE = "#D2A549", "#ECE6D6", "#7C8A83", "#4E9F93", "#A99BD1", "#2B3A34"
-GROUP_COLOR = {"Warna": GOLD, "Bentuk": TEAL, "Tekstur": LAV}
-GROUPS = {"Warna": ["hsv"], "Bentuk": ["hog", "hu"], "Tekstur": ["lbp"]}
+GROUP_COLOR = {"Warna": GOLD, "Garis (HOG)": TEAL, "Siluet (Hu)": "#5B8DB8", "Tekstur (LBP)": LAV}
+GROUPS = {"Warna": ["hsv"], "Garis (HOG)": ["hog"], "Siluet (Hu)": ["hu"], "Tekstur (LBP)": ["lbp"]}
 BLOCK_NAME = {"hsv": "Warna (HSV)", "hog": "Garis dan kontur (HOG)", "hu": "Siluet (Hu Moments)", "lbp": "Pola permukaan (LBP)"}
 CLASS_COLORS = ["#D2A549", "#4E9F93", "#A99BD1", "#C0573F", "#7FB069", "#5B8DB8", "#E3B7A0", "#B7C4BC",
                 "#E6D36F", "#8C6BB1", "#D77FA1", "#6FC2C0", "#9C9A6B"]
@@ -150,6 +150,22 @@ if model_dir is None:
              "`notebook/` atau di samping file ini (atau isi variabel lingkungan CBIR_MODEL_DIR).")
     st.stop()
 model = load_model(str(model_dir))
+MINW = float(getattr(model, "min_weight", 0.0))   # bobot minimum tiap fitur (0 bila model lama)
+
+
+def load_performance(mdir):
+    """Baca performance.json langsung dari folder model (tidak bergantung pada versi cbir_engine.py)."""
+    import json
+    f = Path(mdir) / "performance.json"
+    return json.loads(f.read_text(encoding="utf-8")) if f.exists() else None
+
+
+def blocks_to_weights(w_hsv, w_hog, w_hu, w_lbp):
+    """Slider empat fitur -> bobot blok ternormalisasi; tiap blok dijaga >= bobot minimum model (berdiri sendiri, tidak butuh method baru di engine)."""
+    floor = MINW
+    v = [max(float(x), floor) for x in (w_hsv, w_hog, w_hu, w_lbp)]
+    tot = sum(v)
+    return model.default_weights() if tot <= 0 else {b: x / tot for b, x in zip(BLOCKS, v)}
 
 
 def idr(n):
@@ -283,22 +299,24 @@ with st.sidebar:
                             help="Foto unggahan pengguna selalu dipotong otomatis. Pilihan pertama paling sesuai dengan kondisi itu.")
     model.use_scenario(scen)
     w0 = model.default_weights("w2")
-    defaults = {"wc": round(w0["hsv"], 2), "ws": round(w0["hog"] + w0["hu"], 2), "wt": round(w0["lbp"], 2)}
+    defaults = {"wc": round(w0["hsv"], 2), "wh": round(w0["hog"], 2), "wu": round(w0["hu"], 2), "wt": round(w0["lbp"], 2)}
     if st.session_state.get("w_scen") != scen:
         st.session_state.update(defaults, w_scen=scen)
     st.markdown("**Seberapa penting tiap fitur?**")
-    wc = st.slider("Warna", 0.0, 1.0, step=0.05, key="wc", help="Sebaran warna pada area topeng.")
-    ws = st.slider("Bentuk", 0.0, 1.0, step=0.05, key="ws", help="Arah garis, kontur wajah, dan siluet.")
-    wt = st.slider("Tekstur", 0.0, 1.0, step=0.05, key="wt", help="Pola permukaan halus seperti ukiran.")
-    tot = (wc + ws + wt) or 1.0
-    pc, ps, pt = (round(100 * x / tot) for x in (wc, ws, wt))
+    wc = st.slider("Warna", MINW, 1.0, step=0.05, key="wc", help="Sebaran warna pada area topeng.")
+    wh = st.slider("Garis dan kontur (HOG)", MINW, 1.0, step=0.05, key="wh", help="Arah tepi: alis, hidung, mulut, hiasan.")
+    wu = st.slider("Siluet (Hu Moments)", MINW, 1.0, step=0.05, key="wu", help="Bentuk luar topeng.")
+    wt = st.slider("Tekstur (LBP)", MINW, 1.0, step=0.05, key="wt", help="Pola permukaan halus seperti ukiran.")
+    tot = (wc + wh + wu + wt) or 1.0
+    pc, ph, pu, pt = (round(100 * x / tot) for x in (wc, wh, wu, wt))
     st.markdown(
-        f'<div class="bar"><i style="width:{pc}%;background:{GOLD}"></i><i style="width:{ps}%;background:{TEAL}"></i>'
-        f'<i style="width:{pt}%;background:{LAV}"></i></div>'
-        f'<div class="legend"><span>Warna {pc}%</span><span>Bentuk {ps}%</span><span>Tekstur {pt}%</span></div>', unsafe_allow_html=True)
+        f'<div class="bar"><i style="width:{pc}%;background:{GOLD}"></i><i style="width:{ph}%;background:{TEAL}"></i>'
+        f'<i style="width:{pu}%;background:#5B8DB8"></i><i style="width:{pt}%;background:{LAV}"></i></div>'
+        f'<div class="legend"><span>Warna {pc}%</span><span>HOG {ph}%</span><span>Hu {pu}%</span><span>LBP {pt}%</span></div>', unsafe_allow_html=True)
     st.button("Kembalikan ke bobot validasi", on_click=lambda: st.session_state.update(defaults), **FULL_BTN)
     st.caption("Bobot awal dipilih otomatis lewat data validasi di notebook." +
-               (" Tekstur (LBP) bernilai 0 karena tidak menambah ketepatan." if w0["lbp"] == 0 else ""))
+               (f" Setiap fitur wajib berbobot minimal {100 * MINW:.0f}%, sehingga tekstur (LBP) selalu ikut dihitung."
+                if MINW > 0 else ""))
     with st.expander("Tentang model"):
         vm = model.info.get("val_mAP_strict", {})
         st.markdown(f"Koleksi **{idr(model.meta['n_gallery'])}** citra dari **{len(model.meta['classes'])}** jenis topeng.\n\n"
@@ -319,10 +337,10 @@ except Exception:
     mosaic = ""
 st.markdown(
     '<div class="hero"><div><h1>Temukan topeng Bali yang paling mirip</h1>'
-    '<p>Unggah satu foto topeng. Sistem membaca warna, bentuk, dan tekstur topeng itu, lalu mencari citra yang paling dekat '
+    '<p>Unggah satu foto topeng. Sistem membaca warna, garis, siluet, dan tekstur topeng itu, lalu mencari citra yang paling dekat '
     'di seluruh koleksi. Hasilnya bisa disempurnakan dengan menandai mana yang memang mirip.</p>'
     f'<div class="facts"><div><b>{idr(model.meta["n_gallery"])}</b><span>citra koleksi</span></div>'
-    f'<div><b>{len(model.meta["classes"])}</b><span>jenis topeng</span></div><div><b>3</b><span>jenis fitur visual</span></div></div></div>'
+    f'<div><b>{len(model.meta["classes"])}</b><span>jenis topeng</span></div><div><b>{len(BLOCKS)}</b><span>jenis fitur visual</span></div></div></div>'
     f'<div class="mosaic">{mosaic}</div></div><div class="poleng"></div>', unsafe_allow_html=True)
 
 tab_search, tab_how, tab_perf, tab_coll = st.tabs(["Cari topeng", "Cara kerja", "Performa model", "Koleksi"])
@@ -359,7 +377,7 @@ def page_search():
         st.session_state["seen"] = key
 
     sess, ex = st.session_state["sess"], st.session_state["expl"]
-    weights = model.weights_from_ui(wc, ws, wt)
+    weights = blocks_to_weights(wc, wh, wu, wt)
     results = model.rank(sess, weights, TOP_K)
 
     # ---- yang dibaca sistem
@@ -396,9 +414,9 @@ def page_search():
                 picked += st.checkbox("Mirip", key=f"rel_{sess.round}_{r['id']}")
         st.write("")
     how("<b>Cara membaca kartu.</b> Bar emas menunjukkan skor dibanding peringkat 1. Titik berwarna di kanan bawah menandai fitur "
-        "yang paling menyumbang skor: <span class='dot' style='background:%s'></span>warna, <span class='dot' style='background:%s'></span>bentuk, "
-        "<span class='dot' style='background:%s'></span>tekstur. Setelah menandai, tekan <b>Sempurnakan hasil</b>. Topeng yang sudah "
-        "dinilai tidak ditampilkan lagi pada putaran berikutnya." % (GOLD, TEAL, LAV))
+        "yang paling menyumbang skor: <span class='dot' style='background:%s'></span>warna, <span class='dot' style='background:%s'></span>garis (HOG), "
+        "<span class='dot' style='background:%s'></span>siluet (Hu), <span class='dot' style='background:%s'></span>tekstur (LBP). Setelah menandai, tekan <b>Sempurnakan hasil</b>. Topeng yang sudah "
+        "dinilai tidak ditampilkan lagi pada putaran berikutnya." % (GOLD, TEAL, "#5B8DB8", LAV))
     b1, b2, b3 = st.columns([2.2, 1.2, 1.2], gap="small")
     b1.markdown(f'<div style="padding-top:.45rem;color:var(--mute)">{picked} dipilih mirip, {len(results) - picked} tidak mirip</div>',
                 unsafe_allow_html=True)
@@ -424,7 +442,7 @@ def page_search():
                     'Ringkasan karakter adalah gambaran umum dan sebaiknya dicek ke rujukan budaya.</div></div>', unsafe_allow_html=True)
 
     # ---- kenapa
-    section("Kenapa hasilnya begini?", "Skor tiap topeng adalah jumlah kontribusi warna, bentuk, dan tekstur. Bar ke kiri berarti fitur itu di bawah rata-rata koleksi.")
+    section("Kenapa hasilnya begini?", "Skor tiap topeng adalah jumlah kontribusi warna, garis (HOG), siluet (Hu), dan tekstur (LBP). Bar ke kiri berarti fitur itu di bawah rata-rata koleksi.")
     labels = [f"#{n + 1} {short(r['label'])}" for n, r in enumerate(results)]
     fig = go.Figure()
     for g in GROUPS:
@@ -447,7 +465,7 @@ def page_search():
                           xaxis_title="Simpangan baku di atas rata-rata koleksi")
         show(fig, 300)
     how("<b>Membaca grafik.</b> Angka +2 berarti topeng itu jauh lebih mirip dengan foto Anda pada fitur tersebut dibanding topeng "
-        "koleksi pada umumnya. Fitur yang bobotnya 0 tetap ditampilkan di sini, tetapi tidak ikut menentukan peringkat.")
+        "koleksi pada umumnya. Semua fitur ikut menentukan peringkat sesuai bobotnya; grafik ini memperlihatkan kemiripan tiap fitur sebelum dibobot.")
 
     # ---- peta
     section("Peta kedekatan koleksi", "Setiap titik adalah satu citra koleksi. Titik yang berdekatan memiliki fitur yang mirip. Klik nama jenis di legenda untuk menyembunyikannya.")
@@ -515,73 +533,99 @@ def page_how():
 
 
 # ------------------------------------------------------------------ tab: performa
+def pct(x, d=1):
+    return "-" if x is None else f"{x:.{d}f}".replace(".", ",") + "%"
+
+
+def sgn(x, d=2):
+    return "-" if x is None else f"{x:+.{d}f}".replace(".", ",")
+
+
+SCEN_SHORT = {"s1_resize_saja": "Skenario 1\nhanya resize", "s2_praproses_penuh": "Skenario 2\npra-proses penuh",
+              "s2b_praproses_otomatis": "Skenario 2b\ntanpa anotasi"}
+
+
 def page_perf():
-    section("Seberapa baik modelnya?", "Angka berikut diambil dari hasil evaluasi di notebook pada data uji. Label hanya dipakai sebagai kunci jawaban, tidak ada model yang dilatih.")
-    st.markdown('<div class="kpis">'
-                '<div class="kpi"><b>77,4%</b><span>P@10 Model 2</span><small>Skenario 2. Baseline: 73,0%.</small></div>'
-                '<div class="kpi"><b>35,3%</b><span>mAP ketat</span><small>Skenario 2. Baseline: 30,4%.</small></div>'
-                '<div class="kpi"><b>+9,8</b><span>poin mAP dari umpan balik</span><small>Putaran 3 dibanding kontrol, tanpa kotak anotasi. CI95 +8,8 sampai +10,9.</small></div>'
-                '<div class="kpi"><b>72,4%</b><span>P@10 tanpa kotak anotasi</span><small>Kondisi pengguna sebenarnya (Skenario 2b).</small></div></div>', unsafe_allow_html=True)
+    P = getattr(model, "performance", None) or load_performance(str(model_dir))
+    if not P:
+        st.info(f"Ringkasan performa belum ada. Berkas `performance.json` tidak ditemukan di `{model_dir}`. "
+                "Pastikan notebook yang dijalankan adalah `citra_local.ipynb` versi terbaru sampai sel 15c, dan folder model itu yang dipakai aplikasi.")
+        return
+    S = P["scenarios"]
+    s2, s2b = S.get("s2_praproses_penuh") or {}, S.get("s2b_praproses_otomatis") or {}
+    section("Seberapa baik modelnya?", "Angka berikut dibaca langsung dari hasil evaluasi notebook pada data uji. Label hanya dipakai sebagai kunci jawaban, tidak ada model yang dilatih.")
+    fd = P["feedback_diff"]
+    cards = []
+    if s2.get("model2"):
+        cards += [(pct(s2["model2"]["P@10"]), "P@10 Model 2", f"Skenario 2. Baseline: {pct(s2['baseline']['P@10'])}."),
+                  (pct(s2["model2"]["mAP"]), "mAP ketat", f"Skenario 2. Baseline: {pct(s2['baseline']['mAP'])}.")]
+    cards.append((sgn(fd["diff"], 1), "poin mAP dari umpan balik",
+                  f"Putaran {P['feedback_rounds']} dibanding kontrol. CI95 {sgn(fd['lo'], 1)} sampai {sgn(fd['hi'], 1)}."))
+    if s2b.get("model2"):
+        cards.append((pct(s2b["model2"]["P@10"]), "P@10 tanpa kotak anotasi", "Kondisi pengguna sebenarnya (Skenario 2b)."))
+    st.markdown('<div class="kpis">' + "".join(f'<div class="kpi"><b>{b}</b><span>{t}</span><small>{s}</small></div>' for b, t, s in cards) + "</div>",
+                unsafe_allow_html=True)
     how("<b>P@10</b> adalah rata-rata persentase topeng sejenis di 10 hasil teratas. <b>mAP</b> menilai seberapa awal semua topeng sejenis muncul di urutan. "
-        "mAP lebih rendah dari P@10 karena tiap jenis punya sekitar 270 citra, sehingga mustahil semuanya masuk 10 teratas.")
+        "mAP lebih rendah dari P@10 karena tiap jenis punya ratusan citra, sehingga mustahil semuanya masuk 10 teratas. "
+        f"Bobot tiap fitur pada Model 1 dan Model 2 minimal {100 * P['min_weight_block']:.0f}%, jadi LBP dan Hu selalu ikut dihitung.")
 
     c1, c2 = st.columns(2, gap="large")
     with c1:
-        st.markdown("**Model usulan lawan baseline pada tiga skenario**")
-        sk = ["Skenario 1\nhanya resize", "Skenario 2\npra-proses penuh", "Skenario 2b\ntanpa anotasi"]
+        st.markdown("**Model usulan lawan baseline pada tiap skenario**")
+        keys = [k for k in SCEN_SHORT if k in S and S[k].get("model2")]
+        sk = [SCEN_SHORT[k] for k in keys]
         fig = go.Figure()
-        fig.add_bar(x=sk, y=[24.37, 30.38, 28.37], name="Baseline [16]", marker_color=SAGE, text=[24.4, 30.4, 28.4], textposition="outside")
-        fig.add_bar(x=sk, y=[25.90, 35.28, 32.11], name="Model 2", marker_color=GOLD, text=[25.9, 35.3, 32.1], textposition="outside")
-        fig.update_layout(barmode="group", yaxis_title="mAP ketat (%)", yaxis_range=[0, 42])
+        for nm, key, colr in (("Baseline [16]", "baseline", SAGE), ("Model 1", "model1", TEAL), ("Model 2", "model2", GOLD)):
+            fig.add_bar(x=sk, y=[S[k][key]["mAP"] for k in keys], name=nm, marker_color=colr,
+                        text=[f"{S[k][key]['mAP']:.1f}" for k in keys], textposition="outside")
+        top = max([S[k][m]["mAP"] for k in keys for m in ("baseline", "model1", "model2")] or [1])
+        fig.update_layout(barmode="group", yaxis_title="mAP ketat (%)", yaxis_range=[0, top * 1.2])
         show(fig, 340)
     with c2:
-        st.markdown("**Kontribusi tiap fitur** (Skenario 2b, mAP ketat)")
-        names = ["Acak", "Hu saja", "LBP saja", "HSV saja", "HSV+HOG+Hu+LBP\n(bobot sama)", "HSV+HOG+Hu\n(bobot sama)", "HSV+HOG\n(bobot sama)", "HOG saja", "Model 1 dan 2\n(bobot validasi)"]
-        vals = [7.9, 10.04, 13.49, 18.03, 25.05, 26.05, 29.37, 30.00, 32.11]
-        fig = go.Figure(go.Bar(y=names, x=vals, orientation="h", text=[f"{v:.1f}" for v in vals], textposition="outside",
-                               marker_color=[SAGE] * 8 + [GOLD]))
-        fig.update_layout(xaxis_range=[0, 38], xaxis_title="mAP ketat (%)")
-        show(fig, 340)
+        st.markdown(f"**Kontribusi tiap fitur** ({SCEN_SHORT.get(P['ablation_scenario'], P['ablation_scenario']).replace(chr(10), ' ')}, mAP ketat)")
+        rows = [("Acak", P["random"]["mAP"])] + [(r["name"].replace(" (bobot validasi)", "\n(bobot validasi)").replace(" (bobot sama)", "\n(bobot sama)")
+                                                  .replace("Model 1: ", "Model 1\n").replace("Model 2: ", "Model 2\n")
+                                                  .replace("Model 2b (tambahan): ", "Model 2b\n"), r["mAP"]) for r in P["ablation"]]
+        rows.sort(key=lambda t: t[1])
+        names, vals = [r[0] for r in rows], [r[1] for r in rows]
+        cols = [GOLD if n.startswith("Model 2\n") else SAGE for n in names]
+        fig = go.Figure(go.Bar(y=names, x=vals, orientation="h", text=[f"{v:.1f}" for v in vals], textposition="outside", marker_color=cols))
+        fig.update_layout(xaxis_range=[0, max(vals) * 1.2], xaxis_title="mAP ketat (%)")
+        show(fig, 420)
 
-    section("Per jenis topeng", "P@10 pada Skenario 2. Jenis dengan wajah yang khas, seperti Wijil, Tua, dan Sidakarya, paling mudah ditemukan.")
-    cls = ["Wijil", "Tua", "Jauk Manis", "Sidakarya", "Barong Macan", "Barong Ket", "Jauk Keras", "Penasar", "Telek", "Barong Bangkung", "Bujuh", "Dalem Arsa Wijaya", "Keras"]
-    m2 = [93.20, 91.15, 93.85, 87.04, 78.21, 74.00, 73.20, 72.26, 71.15, 70.69, 69.26, 67.41, 66.54]
-    bl = [96.40, 93.85, 75.00, 90.74, 81.43, 68.80, 74.80, 74.84, 53.08, 51.72, 65.56, 65.93, 58.85]
-    order = np.argsort(m2)[::-1]
+    section("Per jenis topeng", "P@10 pada Skenario 2 (data uji). Jenis dengan wajah yang khas lebih mudah ditemukan.")
+    pc_ = sorted(P["per_class"], key=lambda r: -(r["model2"] or 0))
     fig = go.Figure()
-    fig.add_bar(x=[cls[i] for i in order], y=[bl[i] for i in order], name="Baseline [16]", marker_color=SAGE)
-    fig.add_bar(x=[cls[i] for i in order], y=[m2[i] for i in order], name="Model 2", marker_color=GOLD)
+    fig.add_bar(x=[short(r["label"]) for r in pc_], y=[r["baseline"] for r in pc_], name="Baseline [16]", marker_color=SAGE)
+    fig.add_bar(x=[short(r["label"]) for r in pc_], y=[r["model2"] for r in pc_], name="Model 2", marker_color=GOLD)
     fig.update_layout(barmode="group", yaxis_title="P@10 (%)", yaxis_range=[0, 105])
     show(fig, 380)
 
     c1, c2 = st.columns(2, gap="large")
     with c1:
-        section("Efek umpan balik", "Tiga putaran Rocchio dibanding kontrol tanpa umpan balik pada galeri sisa yang sama besar.")
-        r = ["Putaran 0", "Putaran 1", "Putaran 2", "Putaran 3"]
+        section("Efek umpan balik", f"{P['feedback_rounds']} putaran Rocchio dibanding kontrol tanpa umpan balik pada galeri sisa yang sama besar.")
+        fb = P["feedback"]
+        r = [f"Putaran {x}" for x in fb["rounds"]]
         fig = go.Figure()
-        fig.add_scatter(x=r, y=[35.28, 37.09, 38.71, 39.58], name="Dengan umpan balik", mode="lines+markers", line=dict(color=GOLD, width=3))
-        fig.add_scatter(x=r, y=[35.28, 32.84, 31.26, 29.99], name="Kontrol", mode="lines+markers", line=dict(color=SAGE, width=3, dash="dot"))
+        fig.add_scatter(x=r, y=fb["rf_mAP"], name="Dengan umpan balik", mode="lines+markers", line=dict(color=GOLD, width=3))
+        fig.add_scatter(x=r, y=fb["control_mAP"], name="Kontrol", mode="lines+markers", line=dict(color=SAGE, width=3, dash="dot"))
         fig.update_layout(yaxis_title="mAP ketat (%)")
         show(fig, 320)
     with c2:
-        section("Ketahanan terhadap gangguan", "mAP ketat Skenario 2b setelah foto kueri diubah.")
-        pt = ["Asli", "Rotasi ±15°", "Kecerahan ±30%", "Skala 0,8×", "Potong tepi 20%"]
+        rb = P["robust"]
+        section("Ketahanan terhadap gangguan", f"mAP ketat ({rb['scenario']}) setelah foto kueri diubah.")
         fig = go.Figure()
-        fig.add_bar(x=pt, y=[30.15, 23.26, 29.78, 16.72, 21.69], name="Baseline [16]", marker_color=SAGE)
-        fig.add_bar(x=pt, y=[35.22, 26.53, 34.66, 18.81, 25.28], name="Model 1 dan 2", marker_color=GOLD)
+        for nm, key, colr in (("Baseline [16]", "baseline", SAGE), ("Model 1", "model1", TEAL), ("Model 2", "model2", GOLD)):
+            fig.add_bar(x=rb["cases"], y=rb[key], name=nm, marker_color=colr)
         fig.update_layout(barmode="group", yaxis_title="mAP ketat (%)")
         show(fig, 320)
 
-    section("Pemeriksaan klaim", "Hanya klaim berstatus didukung yang aman dinyatakan sebagai peningkatan (Skenario 2b, interval kepercayaan 95%).")
-    rows = [("Model 1 lebih baik dari baseline (bobot sama)", "+3,74 (+2,74 sampai +4,67)", True),
-            ("Model 1 lebih baik dari baseline dengan bobot dituning", "+2,44 (+1,16 sampai +3,60)", True),
-            ("Warna menambah dibanding HOG saja", "+2,11 (+1,52 sampai +2,72)", True),
-            ("Umpan balik lebih baik dari kontrol", "+9,82 (+8,84 sampai +10,85)", True),
-            ("Tekstur (LBP) menambah ketepatan", "+0,00. Bobot LBP = 0 pada Model 2", False)]
-    st.markdown('<table class="t"><tr><th>Klaim</th><th>Selisih mAP (poin)</th><th>Status</th></tr>' + "".join(
-        f'<tr><td>{a}</td><td>{b}</td><td><span class="tag {"ok" if ok else "no"}">{"Didukung" if ok else "Tidak terbukti"}</span></td></tr>'
-        for a, b, ok in rows) + "</table>", unsafe_allow_html=True)
-    how("<b>Yang perlu diingat.</b> Keunggulan Model 1 hampir hilang saat foto diperkecil ke skala 0,8×. Kinerja turun pada foto berlatar ramai atau topeng "
+    section("Pemeriksaan klaim", "Hanya klaim berstatus didukung yang aman dinyatakan sebagai peningkatan (interval kepercayaan 95%).")
+    rows = "".join(f'<tr><td>{c["text"]}</td><td>{sgn(c["diff"])} ({sgn(c["lo"])} sampai {sgn(c["hi"])})</td>'
+                   f'<td><span class="tag {"ok" if c["ok"] else "no"}">{"Didukung" if c["ok"] else "Tidak terbukti"}</span></td></tr>'
+                   for c in P["claims"])
+    st.markdown('<table class="t"><tr><th>Klaim</th><th>Selisih mAP (poin)</th><th>Status</th></tr>' + rows + "</table>", unsafe_allow_html=True)
+    how("<b>Yang perlu diingat.</b> Keunggulan model bisa menyusut saat foto diperkecil atau dipotong. Kinerja turun pada foto berlatar ramai atau topeng "
         "yang terpotong, dan jenis yang mirip seperti ketiga Barong sulit dibedakan hanya dari fitur visual.")
 
 
