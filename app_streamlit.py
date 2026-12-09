@@ -1,7 +1,9 @@
-"""Aplikasi pencarian topeng Bali (CBIR). Jalankan dari folder TuBes:  streamlit run app_streamlit.py
+"""Tapel: aplikasi pencarian topeng Bali berbasis isi citra (CBIR).
+Jalankan dari folder TuBes:  streamlit run app_streamlit.py
 Logika pencarian ada di cbir_engine.py; file ini berisi tampilan, penjelasan, dan visualisasi."""
 import hashlib
 import inspect
+import json
 import os
 import random
 from base64 import b64encode
@@ -12,8 +14,9 @@ from pathlib import Path
 import cv2
 import numpy as np
 import pandas as pd
-import plotly.graph_objects as go
+import plotly.graph_objects as pgo
 import streamlit as st
+import streamlit.components.v1 as components
 from skimage import exposure
 from skimage.feature import hog, local_binary_pattern
 
@@ -21,14 +24,18 @@ from cbir_engine import BLOCKS, CBIRModel, decode_image, preprocess
 
 BASE = Path(__file__).parent
 TOP_K = 10
-GOLD, IVORY, SAGE, TEAL, LAV, LINE = "#D2A549", "#ECE6D6", "#7C8A83", "#4E9F93", "#A99BD1", "#2B3A34"
-GROUP_COLOR = {"Warna": GOLD, "Garis (HOG)": TEAL, "Siluet (Hu)": "#5B8DB8", "Tekstur (LBP)": LAV}
+INK, LINE, MUTE = "#1F1A1D", "#E8E0E2", "#6A6166"
+MAROON, GOLD, TEAL, BLUE, LAV, BRICK, SAGE = "#6E1B30", "#E0A526", "#1FA29A", "#3B7DD8", "#8A5CD0", "#C2412D", "#A8A0A4"
+GROUP_COLOR = {"Warna": GOLD, "Garis (HOG)": BLUE, "Siluet (Hu)": LAV, "Tekstur (LBP)": TEAL}
 GROUPS = {"Warna": ["hsv"], "Garis (HOG)": ["hog"], "Siluet (Hu)": ["hu"], "Tekstur (LBP)": ["lbp"]}
 BLOCK_NAME = {"hsv": "Warna (HSV)", "hog": "Garis dan kontur (HOG)", "hu": "Siluet (Hu Moments)", "lbp": "Pola permukaan (LBP)"}
-CLASS_COLORS = ["#D2A549", "#4E9F93", "#A99BD1", "#C0573F", "#7FB069", "#5B8DB8", "#E3B7A0", "#B7C4BC",
-                "#E6D36F", "#8C6BB1", "#D77FA1", "#6FC2C0", "#9C9A6B"]
+CLASS_COLORS = ["#E0A526", "#3B7DD8", "#8A5CD0", "#C2412D", "#1FA29A", "#D6457A", "#6E1B30", "#7A8F3C",
+                "#E58A2B", "#4F5D75", "#B5838D", "#2A9D8F", "#9C6644"]
+CARD_COLORS = [("#E0A526", "#FBF1D9"), ("#3B7DD8", "#E4EEFB"), ("#8A5CD0", "#EEE7FA"),
+               ("#1FA29A", "#DDF3F1"), ("#D6457A", "#FBE4EC"), ("#6E1B30", "#F3E1E6")]
 SCEN_NAMES = {"s2b_praproses_otomatis": "Potong otomatis (seperti unggahan pengguna)",
               "s2_praproses_penuh": "Potong menurut anotasi"}
+PAGES = ["Beranda", "Pencarian", "Jenis", "Cara Kerja", "Riset", "Kontak"]
 DESC = {
     "Topeng Tua": "Tokoh lelaki tua dalam pertunjukan topeng. Wajahnya keriput dan sering digambarkan ompong, geraknya pelan dan penuh kebijaksanaan.",
     "Topeng Penasar": "Abdi atau punakawan yang menerjemahkan dan membawa jalan cerita. Wajahnya sederhana dan ekspresif.",
@@ -42,7 +49,7 @@ DESC = {
     "Topeng Barong Bangkung": "Barong berwujud babi hutan.",
 }
 
-st.set_page_config(page_title="Temu Kembali Topeng Bali", page_icon="🎭", layout="wide", initial_sidebar_state="expanded")
+st.set_page_config(page_title="Tapel | Pindai Topeng Bali", page_icon="🎭", layout="wide", initial_sidebar_state="collapsed")
 
 
 def _full(fn):
@@ -51,83 +58,245 @@ def _full(fn):
 
 FULL_BTN, FULL_PLOT = _full(st.button), _full(st.plotly_chart)
 
-st.markdown("""
+CSS = """
 <style>
-@import url('https://fonts.googleapis.com/css2?family=Young+Serif&family=Figtree:wght@400;500;600&display=swap');
-:root{--bg:#101815;--panel:#18231F;--panel2:#1F2D28;--line:#2B3A34;--ink:#ECE6D6;--mute:#8FA097;--gold:#D2A549;--gold2:#E8C87A;--teal:#4E9F93;--lav:#A99BD1}
-html,body,[class*="css"],.stApp{font-family:'Figtree',system-ui,sans-serif}
-.stApp{background:radial-gradient(1100px 520px at 88% -8%,#1D2F28 0%,var(--bg) 62%)}
-#MainMenu,footer{visibility:hidden}
-header[data-testid="stHeader"]{background:transparent}
-.block-container{padding-top:2rem;max-width:1360px}
-h1,h2,h3{font-family:'Young Serif',Georgia,serif!important;font-weight:400!important;letter-spacing:-.01em}
-.hero{display:grid;grid-template-columns:1.05fr 1fr;gap:2.2rem;align-items:center;margin-bottom:1.2rem}
-.hero h1{font-size:clamp(2.1rem,4.4vw,3.5rem);line-height:1.06;margin:0 0 .9rem}
-.hero p{color:var(--mute);font-size:1.04rem;line-height:1.65;max-width:56ch;margin:0 0 1rem}
-.hero .facts{display:flex;gap:1.6rem;flex-wrap:wrap;margin-top:1.2rem}
-.hero .facts b{display:block;font-family:'Young Serif',serif;font-weight:400;font-size:1.7rem;color:var(--gold2)}
-.hero .facts span{color:var(--mute);font-size:.82rem}
-.mosaic{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;padding:8px;border-radius:14px;
-  background:conic-gradient(#0A0F0D 25%,#7C8A83 0 50%,#0A0F0D 0 75%,#ECE6D6 0) 0 0/22px 22px}
-.mosaic img{width:100%;aspect-ratio:3/4;object-fit:cover;border-radius:6px;display:block;background:#0B110F}
-.poleng{height:12px;border-radius:2px;margin:.4rem 0 1.4rem;background:conic-gradient(#0A0F0D 25%,#7C8A83 0 50%,#0A0F0D 0 75%,#ECE6D6 0) 0 0/24px 12px}
-.sect{font-family:'Young Serif',serif;font-size:1.5rem;margin:2.2rem 0 .3rem;color:var(--ink)}
-.sub{color:var(--mute);font-size:.95rem;line-height:1.6;margin:0 0 1rem;max-width:90ch}
-.how{border-left:3px solid var(--gold);background:var(--panel);border-radius:0 10px 10px 0;padding:.8rem 1rem;color:#C9C4B4;font-size:.92rem;line-height:1.6;margin:.4rem 0 1rem}
-.how b{color:var(--gold2)}
-.panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:1rem;height:100%}
-.panel h4{font-family:'Young Serif',serif;font-weight:400;font-size:1.05rem;margin:0 0 .6rem;color:var(--gold2)}
-.pic{width:100%;aspect-ratio:1/1;object-fit:contain;background:#0B110F;border-radius:6px;display:block}
+@import url('https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=Schibsted+Grotesk:wght@400;500;600;700&display=swap');
+:root{--m:#6E1B30;--m2:#8C2640;--md:#43101F;--gold:#F2C14E;--ink:#1F1A1D;--mute:#6A6166;--line:#E8E0E2;--soft:#F8F3F3;
+--px:max(1.2rem,calc((100% - 1180px)/2))}
+html,body,[class*="css"],.stApp{font-family:'Schibsted Grotesk',system-ui,sans-serif;color:var(--ink)}
+.stApp{background:#fff;overflow-x:hidden}
+#MainMenu,footer,header[data-testid="stHeader"],section[data-testid="stSidebar"],[data-testid="collapsedControl"],[data-testid="stToolbar"]{display:none!important}
+.block-container,[data-testid="stMainBlockContainer"]{max-width:100%!important;padding:0!important}
+.block-container>div[data-testid="stVerticalBlock"],[data-testid="stMainBlockContainer"]>div[data-testid="stVerticalBlock"]{gap:0!important}
+.disp,.sect,.ch .t,.ph .tt,.hero-h{font-family:'Bricolage Grotesque','Schibsted Grotesk',sans-serif;font-weight:800;letter-spacing:-.02em}
+
+/* ---------- header: logo kiri, menu tengah, tombol pil kanan ---------- */
+.st-key-topbar{position:sticky;top:0;z-index:999;background:#6E1B30;padding:1.1rem clamp(1.2rem,6vw,9rem);min-height:98px;display:flex;align-items:center;box-shadow:0 2px 12px rgba(67,16,31,.3)}
+.st-key-topbar>div{width:100%}
+.st-key-topbar [data-testid="stHorizontalBlock"]{width:100%;align-items:center;flex-wrap:nowrap;gap:.3rem}
+.st-key-topbar [data-testid="stElementContainer"],.st-key-topbar .stButton{margin:0!important}
+.st-key-topbar [data-testid="stColumn"]{display:flex;flex-direction:column;justify-content:center}
+.brand{display:flex;flex-direction:row;align-items:center;gap:.75rem}
+.brand svg{width:46px;height:46px;flex:none}
+.brand>div{display:flex;flex-direction:column;line-height:1}
+.brand b{font-family:'Bricolage Grotesque',sans-serif;font-weight:800;font-size:1.95rem;color:#fff;letter-spacing:-.01em}
+.brand small{font-size:.58rem;letter-spacing:.28em;font-weight:700;color:#fff;margin-top:.35rem}
+.st-key-topbar .stButton{display:flex;justify-content:center}
+.st-key-topbar .stButton>button{background:transparent!important;border:0!important;border-radius:10px!important;box-shadow:none!important;
+  padding:.85rem .6rem!important;min-height:0;width:100%;position:relative;transition:background .2s}
+.st-key-topbar .stButton>button p{color:#fff!important;font-weight:700;font-size:1.02rem;white-space:nowrap}
+.st-key-topbar .stButton>button:hover{background:rgba(255,255,255,.16)!important}
+.st-key-topbar .stButton>button:after{content:"";position:absolute;left:0;right:0;bottom:-.15rem;height:3px;border-radius:2px;background:#fff;transform:scaleX(0);transition:transform .25s ease}
+.st-key-topbar .stButton>button[kind="primary"]:after,.st-key-topbar .stButton>button[data-testid="stBaseButton-primary"]:after{transform:scaleX(1)}
+.st-key-topbar .st-key-nav_cta .stButton>button{background:#fff!important;border-radius:999px!important;padding:.85rem 1.6rem!important}
+.st-key-topbar .st-key-nav_cta .stButton>button p{color:#6E1B30!important}
+.st-key-topbar .st-key-nav_cta .stButton>button:hover{background:#F8E9ED!important}
+.st-key-topbar .st-key-nav_cta .stButton>button:after{display:none}
+
+/* ---------- tombol ---------- */
+.stButton>button,.stDownloadButton>button{border-radius:10px;font-weight:700;padding:.55rem 1.1rem;border:1px solid var(--line);background:#fff;color:var(--ink)}
+.stButton>button:hover,.stDownloadButton>button:hover{border-color:var(--m);color:var(--m)}
+.stButton>button[kind="primary"],button[data-testid="stBaseButton-primary"],button[data-testid="stBaseButton-primaryFormSubmit"]{background:var(--m);color:#fff;border-color:var(--m)}
+button[data-testid="stBaseButton-primaryFormSubmit"]:hover{background:var(--m2);border-color:var(--m2);color:#fff}
+button[data-testid="stBaseButton-primaryFormSubmit"] p{color:#fff}
+.stButton>button[kind="primary"]:hover,button[data-testid="stBaseButton-primary"]:hover{background:var(--m2);color:#fff;border-color:var(--m2)}
+.stButton>button[kind="primary"] p,button[data-testid="stBaseButton-primary"] p{color:#fff}
+.st-key-hero button[kind="primary"],.st-key-hero button[data-testid="stBaseButton-primary"]{background:#fff!important;border:0!important;border-radius:999px!important;padding:.65rem 1.5rem!important}
+.st-key-hero button[kind="primary"] p,.st-key-hero button[data-testid="stBaseButton-primary"] p{color:var(--m)!important}
+.st-key-hero button[kind="secondary"],.st-key-hero button[data-testid="stBaseButton-secondary"]{background:transparent!important;border:1.5px solid rgba(255,255,255,.7)!important;border-radius:999px!important;padding:.65rem 1.5rem!important}
+.st-key-hero button[kind="secondary"] p,.st-key-hero button[data-testid="stBaseButton-secondary"] p{color:#fff!important}
+.st-key-cta button{background:var(--gold)!important;border:0!important;border-radius:999px!important;padding:.7rem 1.6rem!important}
+.st-key-cta button p{color:#3A1220!important}
+
+/* ---------- hero ---------- */
+.st-key-hero{background:radial-gradient(700px 380px at 82% 25%,rgba(242,193,78,.18),transparent 62%),linear-gradient(160deg,#5A1527 0%,#7C2139 100%);
+  padding:3.4rem var(--px) 5.6rem;border-bottom-left-radius:50% 70px;border-bottom-right-radius:50% 70px}
+.ey{font-size:.78rem;letter-spacing:.18em;font-weight:700;color:var(--gold)}
+.hero-h{font-size:clamp(2.4rem,4.8vw,3.9rem);line-height:1.05;color:#fff!important;margin:.8rem 0 1rem}
+.hero-h span{display:block;color:var(--gold)!important}
+.hero-p{color:#EBD9DE!important;font-size:1.08rem;line-height:1.65;max-width:48ch;margin:0 0 1.5rem}
+.vis-wrap{position:relative;height:440px;display:flex;align-items:center;justify-content:center}
+.vis-circle{position:absolute;width:380px;height:380px;border-radius:50%;background:radial-gradient(circle at 35% 28%,#FFE59A,#F2C14E 55%,#D49A2B);box-shadow:0 0 0 16px rgba(242,193,78,.16),0 0 0 36px rgba(242,193,78,.07)}
+.vis-mask{position:relative;width:255px;z-index:2;filter:drop-shadow(0 16px 20px rgba(67,16,31,.35))}
+.lens{position:absolute;right:7%;bottom:3%;width:168px;height:168px;border-radius:50%;border:9px solid #fff;background-size:cover;background-position:center;box-shadow:0 14px 34px rgba(0,0,0,.4);z-index:3}
+.lens:after{content:"";position:absolute;width:17px;height:92px;background:#fff;border-radius:9px;right:-24px;bottom:-66px;transform:rotate(-40deg)}
+.chip{position:absolute;z-index:4;background:#fff;color:var(--ink);padding:.42rem .85rem;border-radius:999px;font-size:.82rem;font-weight:700;box-shadow:0 8px 22px rgba(0,0,0,.28);display:flex;align-items:center;gap:.4rem}
+.chip i{width:9px;height:9px;border-radius:50%;display:block}
+.facts{display:flex;gap:2.2rem;flex-wrap:wrap;margin-top:1.8rem}
+.facts b{display:block;font-family:'Bricolage Grotesque',sans-serif;font-weight:800;font-size:1.9rem;color:#fff!important}
+.facts span{color:#D9BFC6!important;font-size:.85rem}
+
+/* ---------- band halaman dalam ---------- */
+.st-key-pagehead{background:linear-gradient(160deg,#43101F,#7C2139);padding:3rem var(--px) 3.1rem;text-align:center}
+.ph{text-align:center}
+.ph .ey{display:block}
+.ph .tt{font-size:clamp(2rem,4vw,3rem);color:#fff;margin:.5rem 0 .6rem;line-height:1.1}
+.ph .ss{color:#EBD9DE;font-size:1.05rem;max-width:62ch;margin:0 auto;line-height:1.6}
+.st-key-body{padding:2rem var(--px) 3.5rem;background:#fff}
+
+/* ---------- seksi beranda ---------- */
+[class*="st-key-sec_w"]{background:#fff;padding:4rem var(--px)}
+[class*="st-key-sec_s"]{background:var(--soft);padding:4rem var(--px)}
+.ch{text-align:center;max-width:720px;margin:0 auto 2.2rem}
+.ch .ey{color:var(--m)}
+.ch .t{font-size:clamp(1.8rem,3vw,2.5rem);margin:.5rem 0 .6rem;line-height:1.12}
+.ch .s{color:var(--mute);font-size:1.02rem;line-height:1.65}
+.icards{display:grid;grid-template-columns:repeat(3,1fr);gap:1.1rem}
+.icard{background:#fff;border:1px solid var(--line);border-radius:18px;padding:1.4rem;box-shadow:0 6px 22px rgba(67,16,31,.06)}
+.icon{width:48px;height:48px;border-radius:13px;background:var(--tint);color:var(--c);display:flex;align-items:center;justify-content:center;margin-bottom:1rem}
+.icon svg{width:24px;height:24px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.icard b{font-family:'Bricolage Grotesque',sans-serif;font-weight:700;font-size:1.15rem;display:block;margin-bottom:.35rem}
+.icard p{color:var(--mute);font-size:.93rem;line-height:1.6;margin:0}
+.fcards{display:grid;grid-template-columns:repeat(4,1fr);gap:1rem}
+.fc{background:#fff;border:1px solid var(--line);border-radius:18px;padding:1.1rem 1.1rem 1.3rem;border-top:5px solid var(--c);box-shadow:0 6px 22px rgba(67,16,31,.06)}
+.fc .vis{height:84px;border-radius:12px;background:var(--tint);margin-bottom:1rem;overflow:hidden;display:flex;align-items:center;justify-content:center}
+.fc .vis.pal5 i{flex:1;height:100%}
+.fc .vis.dots{background:radial-gradient(circle,#1FA29A 1.8px,transparent 2.3px) 0 0/11px 11px,var(--tint)}
+.fc b{font-family:'Bricolage Grotesque',sans-serif;font-weight:700;font-size:1.1rem;display:block}
+.fc small{color:var(--c);font-weight:700;font-size:.8rem}
+.fc p{color:var(--mute);font-size:.9rem;line-height:1.55;margin:.4rem 0 0}
+.ccards{display:grid;grid-template-columns:repeat(5,1fr);gap:1rem}
+.cc{background:#fff;border:1px solid var(--line);border-top:5px solid var(--c);border-radius:16px;padding:.8rem;box-shadow:0 6px 22px rgba(67,16,31,.06)}
+.cc .im{aspect-ratio:1/1;border-radius:10px;background:var(--tint);overflow:hidden;margin-bottom:.7rem}
+.cc img{width:100%;height:100%;object-fit:cover;display:block}
+.cc b{font-family:'Bricolage Grotesque',sans-serif;font-weight:700;display:block;font-size:1rem;line-height:1.2}
+.cc span{color:var(--mute);font-size:.82rem;line-height:1.45;display:block;margin-top:.25rem}
+.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:.9rem;margin:.6rem 0 1rem}
+.kpi{background:#fff;border:1px solid var(--line);border-left:5px solid var(--c,#6E1B30);border-radius:14px;padding:1rem 1.1rem;box-shadow:0 6px 22px rgba(67,16,31,.05)}
+.kpi b{display:block;font-family:'Bricolage Grotesque',sans-serif;font-weight:800;font-size:2.2rem;color:var(--ink);line-height:1.1}
+.kpi span{color:var(--ink);font-size:.92rem;display:block;margin-top:.3rem;font-weight:600}
+.kpi small{color:var(--mute);font-size:.8rem;line-height:1.4;display:block;margin-top:.2rem}
+.faqwrap{max-width:860px;margin:0 auto}
+.st-key-cta{background:linear-gradient(120deg,#43101F,#7C2139);padding:3.4rem var(--px)}
+.st-key-cta .cta-h{font-family:'Bricolage Grotesque',sans-serif;font-weight:800;font-size:2rem;color:#fff!important;margin:0 0 .5rem;line-height:1.15}
+.st-key-cta .cta-p{color:#EBD9DE!important;margin:0;font-size:1.02rem}
+.st-key-footer{background:#2A0B15;padding:2.4rem var(--px) 1.6rem}
+.foot{display:flex;justify-content:space-between;gap:2rem;flex-wrap:wrap;color:#CBB3BA;font-size:.88rem;line-height:1.7}
+.foot b{color:#fff;font-family:'Bricolage Grotesque',sans-serif;font-size:1.3rem;display:block;margin-bottom:.3rem}
+.foot .col{max-width:46ch}
+.foot .copy{width:100%;border-top:1px solid #4A2230;padding-top:1rem;margin-top:.4rem;font-size:.8rem;color:#A78B94}
+.poleng{height:10px;margin:0;background:conic-gradient(#0A0E18 25%,#8B93A3 0 50%,#0A0E18 0 75%,#fff 0) 0 0/20px 10px}
+
+/* ---------- kontak ---------- */
+.kcard{display:flex;gap:1rem;align-items:center;background:#fff;border:1px solid var(--line);border-radius:18px;padding:1.1rem 1.3rem;box-shadow:0 6px 22px rgba(67,16,31,.06);margin-bottom:.9rem;text-decoration:none!important}
+.kcard .icon{margin:0;flex:none}
+.kcard b{display:block;font-family:'Bricolage Grotesque',sans-serif;font-size:1.1rem;color:var(--ink)}
+.kcard span,.kcard a{color:var(--mute);font-size:.92rem;word-break:break-all;text-decoration:none}
+.kcard a:hover{color:var(--m)}
+.maplink,.maplink:visited{display:inline-block;margin-top:.7rem;color:var(--m)!important;font-weight:700;font-size:.92rem;text-decoration:none!important}
+.st-key-kform{background:#fff;border:1px solid var(--line);border-radius:20px;padding:1.6rem;box-shadow:0 6px 22px rgba(67,16,31,.06)}
+.st-key-kform [data-testid="stForm"]{border:0;padding:0}
+.st-key-kform input,.st-key-kform textarea{background:var(--soft)!important}
+.devs{display:grid;grid-template-columns:repeat(3,1fr);gap:1.1rem}
+.dev{background:#fff;border:1px solid var(--line);border-radius:18px;padding:1.6rem 1rem;text-align:center;box-shadow:0 6px 22px rgba(67,16,31,.06)}
+.dev .av{width:66px;height:66px;border-radius:50%;margin:0 auto 1rem;background:var(--m);color:#fff;display:flex;align-items:center;justify-content:center;
+  font-family:'Bricolage Grotesque',sans-serif;font-weight:800;font-size:1.3rem}
+.dev b{display:block;font-family:'Bricolage Grotesque',sans-serif;font-size:1.1rem}
+.dev span{color:var(--mute);font-size:.9rem}
+@media (max-width:900px){.devs{grid-template-columns:1fr}}
+
+/* ---------- komponen umum ---------- */
+.sect{font-size:1.55rem;line-height:1.15;margin:2.2rem 0 .35rem;color:var(--ink)}
+.sub{color:var(--mute);font-size:.98rem;line-height:1.65;margin:0 0 1.1rem;max-width:74ch}
+.how{border-left:4px solid var(--gold);background:var(--soft);border-radius:0 12px 12px 0;padding:.85rem 1.1rem;color:#413A3E;font-size:.92rem;line-height:1.65;margin:.5rem 0 1rem}
+.how b{color:var(--ink)}
+.panel{background:#fff;border:1px solid var(--line);border-radius:16px;padding:1.1rem;height:100%;box-shadow:0 6px 22px rgba(67,16,31,.05)}
+.panel h4{font-family:'Bricolage Grotesque',sans-serif;font-weight:700;font-size:1.1rem;margin:0 0 .6rem;color:var(--ink)}
+.pic{width:100%;aspect-ratio:1/1;object-fit:contain;background:#F3EEEE;border-radius:10px;display:block}
 figure{margin:0}
-figcaption,.cap{color:var(--mute);font-size:.8rem;line-height:1.45;margin-top:.4rem}
-figcaption b{color:var(--ink);font-weight:600;display:block;font-size:.86rem}
+figcaption,.cap{color:var(--mute);font-size:.82rem;line-height:1.5;margin-top:.45rem}
+figcaption b{color:var(--ink);font-weight:700;display:block;font-size:.88rem}
 .five{display:grid;grid-template-columns:repeat(5,1fr);gap:.8rem}
-.pal{display:flex;height:34px;border-radius:6px;overflow:hidden;margin:.5rem 0 .4rem}
+.pal{display:flex;height:34px;border-radius:8px;overflow:hidden;margin:.5rem 0 .4rem}
 .pal i{display:block;height:100%}
-.mk{background:var(--panel);border:1px solid var(--line);border-radius:10px;overflow:hidden}
-.mk.top{border-color:var(--gold);box-shadow:0 0 0 1px var(--gold) inset}
-.mk-img{position:relative;aspect-ratio:1/1;background:#0B110F}
+.steps{display:grid;grid-template-columns:repeat(5,1fr);gap:.8rem;counter-reset:s}
+.step{background:#fff;border:1px solid var(--line);border-radius:16px;padding:1.1rem;position:relative;box-shadow:0 6px 22px rgba(67,16,31,.05)}
+.step:before{counter-increment:s;content:counter(s);display:flex;align-items:center;justify-content:center;width:30px;height:30px;border-radius:50%;background:var(--m);color:var(--gold);font-weight:800;font-size:.9rem;margin-bottom:.7rem}
+.step:not(:last-child):after{content:"";position:absolute;right:-.62rem;top:2.3rem;width:.5rem;height:.5rem;border-top:2px solid var(--gold);border-right:2px solid var(--gold);transform:rotate(45deg)}
+.step b{font-family:'Bricolage Grotesque',sans-serif;font-weight:700;display:block;margin-bottom:.35rem;font-size:1.05rem}
+.step span{color:#4A4348;font-size:.86rem;line-height:1.55}
+.stepper{display:flex;gap:.5rem;margin:.2rem 0 1.1rem;flex-wrap:wrap}
+.sp{display:flex;align-items:center;gap:.5rem;padding:.4rem .95rem .4rem .45rem;border-radius:999px;background:#fff;border:1px solid var(--line);color:var(--mute);font-size:.86rem;font-weight:700}
+.sp b{display:flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:50%;background:var(--soft);font-size:.75rem}
+.sp.on{color:var(--m);border-color:var(--m)}
+.sp.on b{background:var(--m);color:var(--gold)}
+.tips{display:grid;grid-template-columns:repeat(3,1fr);gap:.8rem;margin-top:1rem}
+.tip{background:var(--soft);border-radius:14px;padding:1rem 1.1rem}
+.tip b{display:block;margin-bottom:.2rem}
+.tip span{color:var(--mute);font-size:.88rem;line-height:1.5}
+.sumrow{display:grid;grid-template-columns:1.25fr 1fr 1fr;gap:1rem;margin:.4rem 0 1.2rem}
+.sc{background:#fff;border:1px solid var(--line);border-radius:18px;padding:1.2rem 1.3rem;box-shadow:0 6px 22px rgba(67,16,31,.06)}
+.sc.big{background:linear-gradient(150deg,#5A1527,#7C2139);border-color:#5A1527}
+.sc .lb{color:var(--mute);font-size:.84rem;font-weight:700;margin-bottom:.3rem}
+.sc.big .lb{color:var(--gold)}
+.sc .vname{font-family:'Bricolage Grotesque',sans-serif;font-weight:800;font-size:2rem;line-height:1.1;color:var(--ink)}
+.sc.big .vname{color:#fff}
+.conf{height:8px;background:var(--soft);border-radius:6px;margin:.8rem 0 .5rem;overflow:hidden}
+.sc.big .conf{background:rgba(255,255,255,.2)}
+.conf i{display:block;height:100%;background:var(--gold)}
+.sc.big .cap{color:#EBD9DE}.sc.big .cap b{color:#fff}
+.bestrow{display:flex;gap:.9rem;align-items:center}
+.bestrow img{width:92px;height:92px;object-fit:contain;background:#F3EEEE;border-radius:12px}
+.mk{background:#fff;border:1px solid var(--line);border-radius:14px;overflow:hidden;box-shadow:0 4px 16px rgba(67,16,31,.05)}
+.mk.top{border-color:var(--gold);box-shadow:0 0 0 2px var(--gold)}
+.mk-img{position:relative;aspect-ratio:1/1;background:#F3EEEE}
 .mk-img img{width:100%;height:100%;object-fit:contain;display:block}
-.mk-rank{position:absolute;left:8px;top:8px;background:var(--bg);color:var(--gold2);border:1px solid var(--line);border-radius:999px;min-width:26px;height:26px;display:flex;align-items:center;justify-content:center;font-size:.8rem;font-weight:600}
-.mk.top .mk-rank{background:var(--gold);color:#17120A;border-color:var(--gold)}
+.mk-rank{position:absolute;left:8px;top:8px;background:var(--m);color:var(--gold);border-radius:999px;min-width:26px;height:26px;display:flex;align-items:center;justify-content:center;font-size:.8rem;font-weight:800}
+.mk.top .mk-rank{background:var(--gold);color:#2A1A05}
 .mk-body{padding:.65rem .75rem .75rem}
-.mk-name{font-family:'Young Serif',serif;font-size:1rem;line-height:1.2;min-height:2.4em}
-.mk-bar{height:4px;background:var(--line);border-radius:4px;margin:.5rem 0 .35rem;overflow:hidden}
+.mk-name{font-family:'Bricolage Grotesque',sans-serif;font-weight:700;font-size:1rem;line-height:1.2;min-height:2.4em}
+.mk-bar{height:4px;background:var(--soft);border-radius:4px;margin:.5rem 0 .35rem;overflow:hidden}
 .mk-bar i{display:block;height:100%;background:var(--gold)}
 .mk-score{color:var(--mute);font-size:.78rem;display:flex;justify-content:space-between;align-items:center;gap:.4rem}
 .dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:4px}
-.bar{display:flex;height:10px;border-radius:5px;overflow:hidden;margin:.3rem 0 .5rem;background:var(--line)}
-.legend{display:flex;justify-content:space-between;color:var(--mute);font-size:.78rem}
-.pill{display:inline-block;border:1px solid var(--gold);color:var(--gold2);border-radius:999px;padding:.15rem .7rem;font-size:.8rem;margin-left:.6rem;vertical-align:middle;font-family:'Figtree',sans-serif}
-.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:.9rem;margin:.6rem 0 1rem}
-.kpi{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:1rem 1.1rem}
-.kpi b{display:block;font-family:'Young Serif',serif;font-weight:400;font-size:2.1rem;color:var(--gold2);line-height:1.1}
-.kpi span{color:var(--ink);font-size:.9rem;display:block;margin-top:.3rem}
-.kpi small{color:var(--mute);font-size:.78rem;line-height:1.4;display:block;margin-top:.2rem}
-.flow{display:grid;grid-template-columns:repeat(5,1fr);gap:.7rem}
-.step{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:1rem;position:relative}
-.step:not(:last-child):after{content:"";position:absolute;right:-.62rem;top:50%;width:.55rem;height:.55rem;border-top:2px solid var(--gold);border-right:2px solid var(--gold);transform:rotate(45deg) translateY(-50%)}
-.step b{font-family:'Young Serif',serif;font-weight:400;display:block;color:var(--gold2);margin-bottom:.4rem}
-.step span{color:#C9C4B4;font-size:.86rem;line-height:1.55}
-table.t{width:100%;border-collapse:collapse;font-size:.9rem}
-table.t th{text-align:left;color:var(--gold2);font-weight:600;border-bottom:1px solid var(--line);padding:.55rem .6rem}
-table.t td{padding:.55rem .6rem;border-bottom:1px solid var(--line);color:#C9C4B4;vertical-align:top}
-.tag{border-radius:999px;padding:.1rem .6rem;font-size:.78rem;font-weight:600;white-space:nowrap}
-.ok{background:#1E3A2C;color:#8FD3A4}.no{background:#3B3220;color:#E8C87A}
-.chips{display:flex;flex-wrap:wrap;gap:.45rem;margin:.4rem 0 1rem}
-.chip{border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:999px;padding:.3rem .8rem;font-size:.85rem}
+.bar{display:flex;height:10px;border-radius:5px;overflow:hidden;margin:.3rem 0 .5rem;background:var(--soft)}
+.legend{display:flex;justify-content:space-between;color:var(--mute);font-size:.78rem;gap:.4rem}
+table.t{width:100%;border-collapse:collapse;font-size:.9rem;background:#fff;border-radius:12px;overflow:hidden;border:1px solid var(--line)}
+table.t th{text-align:left;color:#fff;background:var(--m);font-weight:700;padding:.65rem .8rem}
+table.t td{padding:.65rem .8rem;border-bottom:1px solid var(--line);color:#413A3E;vertical-align:top}
+.tag{border-radius:999px;padding:.1rem .6rem;font-size:.78rem;font-weight:700;white-space:nowrap}
+.ok{background:#D9F0E4;color:#17613F}.no{background:#F7E6C4;color:#7B5410}
 .stTabs [data-baseweb="tab-list"]{gap:.3rem;border-bottom:1px solid var(--line)}
-.stTabs [data-baseweb="tab"]{height:3rem;padding:0 1.1rem;font-weight:600}
-.stTabs [aria-selected="true"]{color:var(--gold2)}
+.stTabs [data-baseweb="tab"]{height:3rem;padding:0 1.1rem;font-weight:700}
+.stTabs [aria-selected="true"]{color:var(--m)}
+.stTabs [data-baseweb="tab-highlight"]{background:var(--m)}
+[data-testid="stExpander"]{background:#fff;border:1px solid var(--line);border-radius:14px}
 div[data-testid="stCheckbox"] label p{font-size:.85rem}
-div[data-testid="stFileUploader"] section{background:var(--panel);border:1.5px dashed #4A5C54;border-radius:12px;padding:1.4rem}
-div[data-testid="stFileUploader"] section:hover{border-color:var(--gold)}
-.stButton>button{border-radius:8px;font-weight:600}
-section[data-testid="stSidebar"]{background:#0D1411;border-right:1px solid var(--line)}
-@media (max-width:900px){.hero,.kpis,.flow,.five{grid-template-columns:1fr 1fr}.step:after{display:none!important}}
-@media (max-width:560px){.hero,.kpis,.flow,.five{grid-template-columns:1fr}}
+div[data-testid="stFileUploader"] section{background:var(--soft);border:2px dashed #CDB9BF;border-radius:18px;padding:2rem}
+div[data-testid="stFileUploader"] section:hover{border-color:var(--m)}
+@media (max-width:900px){.icards,.fcards,.steps,.kpis,.five,.ccards,.sumrow,.tips{grid-template-columns:1fr 1fr}.step:after{display:none!important}
+  .vis-wrap{height:340px}.vis-circle{width:290px;height:290px}.vis-mask{width:190px}.lens{width:120px;height:120px}}
+@media (max-width:560px){.icards,.fcards,.steps,.kpis,.five,.ccards,.sumrow,.tips{grid-template-columns:1fr}
+  .st-key-topbar .stButton>button p{font-size:.85rem}}
+/* ---------- animasi ---------- */
+@keyframes up{from{opacity:0;transform:translateY(18px)}to{opacity:1;transform:none}}
+@keyframes floaty{0%,100%{transform:translateY(0)}50%{transform:translateY(-12px)}}
+@keyframes ring{0%,100%{box-shadow:0 0 0 16px rgba(242,193,78,.16),0 0 0 36px rgba(242,193,78,.07)}50%{box-shadow:0 0 0 24px rgba(242,193,78,.22),0 0 0 54px rgba(242,193,78,.05)}}
+@keyframes slide{to{background-position:20px 0}}
+.st-key-hero .ey{animation:up .7s both}
+.hero-h{animation:up .8s .12s both}
+.hero-p{animation:up .8s .24s both}
+.facts{animation:up .8s .38s both}
+.st-key-pagehead,.st-key-body{animation:up .5s both}
+.vis-circle{animation:ring 5s ease-in-out infinite}
+.vis-mask{animation:floaty 6s ease-in-out infinite}
+.lens{animation:floaty 5s ease-in-out -2s infinite}
+.chip{animation:floaty 4.5s ease-in-out infinite}
+.chip:nth-of-type(2){animation-duration:5.2s;animation-delay:-1s}
+.chip:nth-of-type(3){animation-duration:4.8s;animation-delay:-2s}
+.chip:nth-of-type(4){animation-duration:5.6s;animation-delay:-3s}
+.poleng{animation:slide 2.4s linear infinite}
+.rv{opacity:0;transform:translateY(28px) scale(.97);transition:opacity .6s ease var(--d,0ms),transform .65s cubic-bezier(.2,.75,.25,1) var(--d,0ms)}
+.rv.in{opacity:1;transform:none}
+.rv.done{transition:transform .25s ease,box-shadow .25s ease,opacity .25s ease}
+.icard.rv.done:hover,.fc.rv.done:hover,.cc.rv.done:hover,.kpi.rv.done:hover,.step.rv.done:hover,.sc.rv.done:hover,.mk.rv.done:hover{transform:translateY(-6px);box-shadow:0 16px 34px rgba(67,16,31,.16)}
+.cc img{transition:transform .5s ease}.cc:hover img{transform:scale(1.06)}
+.st-key-fx{height:0;overflow:hidden;margin:0;padding:0}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}.rv{opacity:1!important;transform:none!important}}
+@media (max-width:1000px){.st-key-topbar [data-testid="stHorizontalBlock"]{flex-wrap:wrap}}
 </style>
-""", unsafe_allow_html=True)
+"""
+st.markdown(CSS, unsafe_allow_html=True)
 
 
 # ------------------------------------------------------------------ model dan pembantu
@@ -150,20 +319,20 @@ if model_dir is None:
              "`notebook/` atau di samping file ini (atau isi variabel lingkungan CBIR_MODEL_DIR).")
     st.stop()
 model = load_model(str(model_dir))
-MINW = float(getattr(model, "min_weight", 0.0))   # bobot minimum tiap fitur (0 bila model lama)
+MINW = float(getattr(model, "min_weight", 0.0))
 
 
 def load_performance(mdir):
-    """Baca performance.json langsung dari folder model (tidak bergantung pada versi cbir_engine.py)."""
-    import json
     f = Path(mdir) / "performance.json"
     return json.loads(f.read_text(encoding="utf-8")) if f.exists() else None
 
 
+def get_perf():
+    return getattr(model, "performance", None) or load_performance(str(model_dir))
+
+
 def blocks_to_weights(w_hsv, w_hog, w_hu, w_lbp):
-    """Slider empat fitur -> bobot blok ternormalisasi; tiap blok dijaga >= bobot minimum model (berdiri sendiri, tidak butuh method baru di engine)."""
-    floor = MINW
-    v = [max(float(x), floor) for x in (w_hsv, w_hog, w_hu, w_lbp)]
+    v = [max(float(x), MINW) for x in (w_hsv, w_hog, w_hu, w_lbp)]
     tot = sum(v)
     return model.default_weights() if tot <= 0 else {b: x / tot for b, x in zip(BLOCKS, v)}
 
@@ -202,16 +371,16 @@ def zscore(s):
 
 def style(fig, h=340):
     fig.update_layout(height=h, margin=dict(l=8, r=8, t=28, b=8), paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
-                      font=dict(family="Figtree, sans-serif", color=IVORY, size=13),
-                      legend=dict(orientation="h", y=-0.18, bgcolor="rgba(0,0,0,0)"),
-                      hoverlabel=dict(bgcolor="#18231F", font_color=IVORY))
-    fig.update_xaxes(gridcolor=LINE, zerolinecolor="#4A5C54")
-    fig.update_yaxes(gridcolor=LINE, zerolinecolor="#4A5C54")
+                      font=dict(family="Schibsted Grotesk, sans-serif", color=INK, size=13),
+                      legend=dict(orientation="h", y=-0.2, bgcolor="rgba(0,0,0,0)"),
+                      hoverlabel=dict(bgcolor="#FFFFFF", font_color=INK))
+    fig.update_xaxes(gridcolor="#E3E7DD", zerolinecolor="#B9C0B3")
+    fig.update_yaxes(gridcolor="#E3E7DD", zerolinecolor="#B9C0B3")
     return fig
 
 
 def show(fig, h=340):
-    st.plotly_chart(style(fig, h), **FULL_PLOT)
+    st.plotly_chart(style(fig, h), config={"displayModeBar": False}, **FULL_PLOT)
 
 
 def section(title, text=None):
@@ -221,6 +390,32 @@ def section(title, text=None):
 def how(text):
     st.markdown(f'<div class="how">{text}</div>', unsafe_allow_html=True)
 
+
+def goto(page):
+    st.session_state["nav"] = page
+
+
+def keyed_container(key, **kw):
+    try:
+        return st.container(key=key, **kw)
+    except TypeError:
+        return st.container(**kw)
+
+
+# ------------------------------------------------------------------ status yang dijaga antarhalaman
+# Widget yang tidak tampil pada satu putaran akan dilupakan Streamlit; menugaskan ulang nilainya menjaga status saat pindah halaman.
+tags = list(model.meta["scenarios"])
+st.session_state.setdefault("scen_sel", model.meta["default_scenario"])
+if st.session_state.get("nav") not in PAGES:
+    st.session_state["nav"] = "Beranda"
+for _k in [k for k in list(st.session_state) if k in ("wc", "wh", "wu", "wt", "scen_sel", "w_scen", "up_n") or k.startswith("rel_")]:
+    st.session_state[_k] = st.session_state[_k]
+scen = st.session_state["scen_sel"] if st.session_state["scen_sel"] in tags else model.meta["default_scenario"]
+model.use_scenario(scen)
+_w0 = model.default_weights("w2")
+DEFAULTS = {"wc": round(_w0["hsv"], 2), "wh": round(_w0["hog"], 2), "wu": round(_w0["hu"], 2), "wt": round(_w0["lbp"], 2)}
+if st.session_state.get("w_scen") != scen:
+    st.session_state.update(DEFAULTS, w_scen=scen)
 
 # ------------------------------------------------------------------ pembacaan foto kueri
 def explain_query(bgr):
@@ -246,8 +441,7 @@ def explain_query(bgr):
     cnt = np.bincount(lab.ravel(), minlength=k)
     palette = [("#%02x%02x%02x" % tuple(int(v) for v in cen[i][::-1]), float(cnt[i] / cnt.sum())) for i in np.argsort(-cnt)]
     return dict(crop=uri_from_bgr(dim, 256), sil=uri_from_bgr(cv2.cvtColor(smask, cv2.COLOR_GRAY2BGR), 256),
-                hog=uri_from_bgr(hog_img, 256), lbp=uri_from_bgr(lbp_img, 256), palette=palette,
-                crop_bgr=dim)
+                hog=uri_from_bgr(hog_img, 256), lbp=uri_from_bgr(lbp_img, 256), palette=palette, crop_bgr=dim)
 
 
 def start_search(raw, scen):
@@ -263,7 +457,7 @@ def send_feedback():
 
 
 def reset_search():
-    for k in ("sess", "scen", "q_uri", "expl", "hist", "seen"):
+    for k in ("sess", "scen", "q_uri", "expl", "hist", "seen", "raw"):
         st.session_state.pop(k, None)
 
 
@@ -289,64 +483,208 @@ def pca_map(_m, scen):
     return Xc @ comps.T, comps, mu, var
 
 
-# ------------------------------------------------------------------ sidebar
-tags = list(model.meta["scenarios"])
-with st.sidebar:
-    st.markdown("### Pengaturan")
-    with st.expander("Indeks galeri"):
-        scen = st.selectbox("Cara galeri diproses", tags, index=tags.index(model.meta["default_scenario"]),
-                            format_func=lambda t: SCEN_NAMES.get(t, t), label_visibility="collapsed",
-                            help="Foto unggahan pengguna selalu dipotong otomatis. Pilihan pertama paling sesuai dengan kondisi itu.")
-    model.use_scenario(scen)
-    w0 = model.default_weights("w2")
-    defaults = {"wc": round(w0["hsv"], 2), "wh": round(w0["hog"], 2), "wu": round(w0["hu"], 2), "wt": round(w0["lbp"], 2)}
-    if st.session_state.get("w_scen") != scen:
-        st.session_state.update(defaults, w_scen=scen)
-    st.markdown("**Seberapa penting tiap fitur?**")
-    wc = st.slider("Warna", MINW, 1.0, step=0.05, key="wc", help="Sebaran warna pada area topeng.")
-    wh = st.slider("Garis dan kontur (HOG)", MINW, 1.0, step=0.05, key="wh", help="Arah tepi: alis, hidung, mulut, hiasan.")
-    wu = st.slider("Siluet (Hu Moments)", MINW, 1.0, step=0.05, key="wu", help="Bentuk luar topeng.")
-    wt = st.slider("Tekstur (LBP)", MINW, 1.0, step=0.05, key="wt", help="Pola permukaan halus seperti ukiran.")
-    tot = (wc + wh + wu + wt) or 1.0
-    pc, ph, pu, pt = (round(100 * x / tot) for x in (wc, wh, wu, wt))
-    st.markdown(
-        f'<div class="bar"><i style="width:{pc}%;background:{GOLD}"></i><i style="width:{ph}%;background:{TEAL}"></i>'
-        f'<i style="width:{pu}%;background:#5B8DB8"></i><i style="width:{pt}%;background:{LAV}"></i></div>'
-        f'<div class="legend"><span>Warna {pc}%</span><span>HOG {ph}%</span><span>Hu {pu}%</span><span>LBP {pt}%</span></div>', unsafe_allow_html=True)
-    st.button("Kembalikan ke bobot validasi", on_click=lambda: st.session_state.update(defaults), **FULL_BTN)
-    st.caption("Bobot awal dipilih otomatis lewat data validasi di notebook." +
-               (f" Setiap fitur wajib berbobot minimal {100 * MINW:.0f}%, sehingga tekstur (LBP) selalu ikut dihitung."
-                if MINW > 0 else ""))
-    with st.expander("Tentang model"):
-        vm = model.info.get("val_mAP_strict", {})
-        st.markdown(f"Koleksi **{idr(model.meta['n_gallery'])}** citra dari **{len(model.meta['classes'])}** jenis topeng.\n\n"
-                    f"mAP validasi Model 2: **{100 * vm.get('model2', 0):.1f}%**.\n\n"
-                    "Skor adalah jumlah berbobot kemiripan cosine yang sudah dibakukan per kueri, bukan persentase.")
-
-# ------------------------------------------------------------------ kepala halaman
 @st.cache_data(show_spinner=False)
-def mosaic_html(_m, key):
-    rows = _m.gallery[_m.gallery["thumb"].map(lambda t: isinstance(t, str) and bool(t))]
-    ids = random.Random(11).sample(range(len(rows)), 8)
-    return "".join(f'<img src="{thumb_uri(str(_m.thumbs_dir / rows.iloc[i]["thumb"]))}">' for i in ids)
+def lens_uris(_m, key):
+    valid = [i for i, t in enumerate(_m.gallery["thumb"]) if isinstance(t, str) and t]
+    return [thumb_of(i) for i in random.Random(5).sample(valid, min(3, len(valid)))]
 
 
-try:
-    mosaic = mosaic_html(model, str(model_dir))
-except Exception:
-    mosaic = ""
-st.markdown(
-    '<div class="hero"><div><h1>Temukan topeng Bali yang paling mirip</h1>'
-    '<p>Unggah satu foto topeng. Sistem membaca warna, garis, siluet, dan tekstur topeng itu, lalu mencari citra yang paling dekat '
-    'di seluruh koleksi. Hasilnya bisa disempurnakan dengan menandai mana yang memang mirip.</p>'
-    f'<div class="facts"><div><b>{idr(model.meta["n_gallery"])}</b><span>citra koleksi</span></div>'
-    f'<div><b>{len(model.meta["classes"])}</b><span>jenis topeng</span></div><div><b>{len(BLOCKS)}</b><span>jenis fitur visual</span></div></div></div>'
-    f'<div class="mosaic">{mosaic}</div></div><div class="poleng"></div>', unsafe_allow_html=True)
-
-tab_search, tab_how, tab_perf, tab_coll = st.tabs(["Cari topeng", "Cara kerja", "Performa model", "Koleksi"])
+@st.cache_data(show_spinner=False)
+def class_cards(_m, key):
+    labs = _m.gallery["label"].to_numpy()
+    thumbs = _m.gallery["thumb"].tolist()
+    out = []
+    for lab in sorted(set(labs)):
+        idx = [i for i in np.flatnonzero(labs == lab) if isinstance(thumbs[i], str) and thumbs[i]]
+        out.append((lab, int((labs == lab).sum()), thumb_of(int(idx[len(idx) // 2])) if idx else ""))
+    return out
 
 
-# ------------------------------------------------------------------ tab: cari
+# ------------------------------------------------------------------ kerangka: header, band judul, footer
+BRAND = ('<div class="brand"><svg viewBox="0 0 40 40"><path d="M20 3c-7 0-12 5-12 12 0 10 5 18 12 22 7-4 12-12 12-22 0-7-5-12-12-12z" fill="#fff"/>'
+         '<path d="M13 15c2-2.4 5-2.4 6.5 0M20.5 15c1.5-2.4 4.5-2.4 6.5 0M15 26c3 2 7 2 10 0" stroke="#6E1B30" stroke-width="2.2" fill="none" stroke-linecap="round"/>'
+         '<path d="M13 5l3.5 3 3.5-5 3.5 5 3.5-3" stroke="#F2C14E" stroke-width="2" fill="none" stroke-linejoin="round" stroke-linecap="round"/></svg>'
+         '<div><b>tapel</b><small>PINDAI TOPENG BALI</small></div></div>')
+PAGEHEAD = {"Pencarian": ("PENCARIAN", "Temukan topeng yang mirip", "Unggah satu foto. Sistem membaca warna, garis, siluet, dan tekstur, lalu menampilkan sepuluh topeng terdekat."),
+            "Jenis": ("KOLEKSI", "Jenis topeng Bali", "Jelajahi isi koleksi dan kenali karakter tiap jenis topeng."),
+            "Cara Kerja": ("CARA KERJA", "Dari foto sampai hasil", "Tahapan, fitur, dan rumus yang dipakai, dijelaskan apa adanya."),
+            "Riset": ("RISET", "Hasil evaluasi model", "Angka pengujian apa adanya, termasuk keterbatasannya."),
+            "Kontak": ("KONTAK", "Punya pertanyaan atau saran?", "Kirim pesan kepada kami atau kenali tim di balik Tapel.")}
+
+
+def render_topbar():
+    menu = [p for p in PAGES if p != "Pencarian"]
+    with keyed_container("topbar"):
+        cols = st.columns([2.6, 1, .85, 1.25, .85, .95, 1.6], gap="small")
+        cols[0].markdown(BRAND, unsafe_allow_html=True)
+        for col, pg in zip(cols[1:6], menu):
+            col.button(pg, key=f"nav_{pg}", type="primary" if st.session_state["nav"] == pg else "secondary",
+                       on_click=goto, args=(pg,), **FULL_BTN)
+        cols[6].button("Cari Topeng", key="nav_cta", on_click=goto, args=("Pencarian",), **FULL_BTN)
+
+
+def pagehead(page):
+    ey, t, sub = PAGEHEAD[page]
+    with keyed_container("pagehead"):
+        st.markdown(f'<div class="ph"><span class="ey">{ey}</span><div class="tt">{t}</div><div class="ss">{sub}</div></div>', unsafe_allow_html=True)
+
+
+def footer():
+    st.markdown('<div class="poleng"></div>', unsafe_allow_html=True)
+    with keyed_container("footer"):
+        st.markdown('<div class="foot"><div class="col"><b>Tapel</b>Pencarian topeng Bali berbasis isi citra. Tidak ada model yang dilatih; '
+                    'label hanya dipakai sebagai kunci jawaban saat evaluasi.</div>'
+                    f'<div class="col">{idr(model.meta["n_gallery"])} citra koleksi<br>{len(model.meta["classes"])} jenis topeng<br>'
+                    f'{len(BLOCKS)} fitur visual: warna, garis, siluet, tekstur</div>'
+                    '<div class="copy">Hasil pencarian adalah perkiraan berdasarkan kemiripan visual. Keterangan karakter topeng sebaiknya dicek ke rujukan budaya.</div></div>',
+                    unsafe_allow_html=True)
+
+
+def center_head(eyebrow, title, text):
+    st.markdown(f'<div class="ch"><span class="ey">{eyebrow}</span><div class="t">{title}</div><div class="s">{text}</div></div>', unsafe_allow_html=True)
+
+
+# ------------------------------------------------------------------ halaman: beranda
+MASK_SVG = ('<svg viewBox="0 0 300 340" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="gg" x1="0" y1="0" x2="0" y2="1">'
+            '<stop offset="0" stop-color="#FFD86B"/><stop offset="1" stop-color="#C98A1E"/></linearGradient></defs>'
+            '<path d="M62 118L74 52 108 88 150 22 192 88 226 52 238 118Z" fill="url(#gg)" stroke="#43101F" stroke-width="5" stroke-linejoin="round"/>'
+            '<circle cx="150" cy="70" r="9" fill="#B4222F" stroke="#43101F" stroke-width="3"/>'
+            '<path d="M58 122C58 104 242 104 242 122 252 222 206 306 150 326 94 306 48 222 58 122Z" fill="#F6EAD0" stroke="#43101F" stroke-width="5"/>'
+            '<path d="M82 152Q114 126 142 152M158 152Q186 126 218 152" stroke="#43101F" stroke-width="10" fill="none" stroke-linecap="round"/>'
+            '<ellipse cx="112" cy="176" rx="21" ry="12" fill="#fff" stroke="#43101F" stroke-width="4"/><circle cx="112" cy="176" r="6.5" fill="#43101F"/>'
+            '<ellipse cx="188" cy="176" rx="21" ry="12" fill="#fff" stroke="#43101F" stroke-width="4"/><circle cx="188" cy="176" r="6.5" fill="#43101F"/>'
+            '<path d="M150 176L137 230Q150 240 163 230Z" fill="#E8D3A6" stroke="#43101F" stroke-width="4" stroke-linejoin="round"/>'
+            '<path d="M102 264Q150 290 198 264Q150 250 102 264Z" fill="#8E1F2E" stroke="#43101F" stroke-width="4" stroke-linejoin="round"/>'
+            '<path d="M120 262l7 17 7-15M166 264l7 15 7-17" fill="#fff" stroke="#43101F" stroke-width="3" stroke-linejoin="round"/>'
+            '<circle cx="86" cy="214" r="8" fill="#E0A526" opacity=".85"/><circle cx="214" cy="214" r="8" fill="#E0A526" opacity=".85"/></svg>')
+ICONS = {
+    "eye": '<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+    "loop": '<path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 3v6h-6"/>',
+    "search": '<circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/>',
+    "map": '<circle cx="6" cy="7" r="2"/><circle cx="17" cy="6" r="2"/><circle cx="12" cy="16" r="2"/><circle cx="19" cy="17" r="2"/>',
+    "sliders": '<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/>',
+    "download": '<path d="M12 3v12m0 0l-4-4m4 4l4-4M4 21h16"/>',
+    "mail": '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>',
+    "phone": '<path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z"/>',
+    "pin": '<path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/>',
+}
+FEATURES = [("eye", "Membaca empat fitur visual", "Warna, garis, siluet, dan tekstur dihitung dari area topeng saja, bukan dari latar."),
+            ("loop", "Umpan balik Rocchio", "Tandai hasil yang mirip, lalu pencarian disempurnakan pada putaran berikutnya."),
+            ("search", "Penjelasan tiap hasil", "Setiap kartu menunjukkan fitur yang paling menyumbang pada skornya."),
+            ("map", "Peta kedekatan", "Lihat posisi foto Anda di antara ribuan citra koleksi dalam satu peta."),
+            ("sliders", "Bobot fitur bisa diatur", "Geser seberapa penting warna, garis, siluet, dan tekstur sesuai kebutuhan."),
+            ("download", "Hasil bisa diunduh", "Simpan sepuluh hasil teratas beserta skornya sebagai berkas CSV.")]
+FEATS = [
+    ("Warna", "HSV", "Sebaran warna dan kecerahan pada area topeng: merah, emas, putih, hijau.", GOLD, "#FBF1D9",
+     '<div class="vis pal5"><i style="background:#B4222F"></i><i style="background:#E0A526"></i><i style="background:#F6EAD0"></i>'
+     '<i style="background:#1FA29A"></i><i style="background:#43101F"></i></div>'),
+    ("Garis dan kontur", "HOG", "Arah tepi pada alis, hidung, mulut, dan hiasan kepala.", BLUE, "#E4EEFB",
+     '<div class="vis"><svg viewBox="0 0 120 64" height="64"><g stroke="#3B7DD8" stroke-width="3.2" stroke-linecap="round">'
+     '<path d="M14 50L30 20M36 52L52 16M58 48L68 22M78 52L98 24M94 50L110 30"/></g></svg></div>'),
+    ("Siluet", "Hu Moments", "Bentuk luar topeng, tidak terpengaruh posisi dan ukuran foto.", LAV, "#EEE7FA",
+     '<div class="vis"><svg viewBox="0 0 120 64" height="64"><path d="M60 6c18 0 30 12 30 30 0 12-8 22-18 22H48C38 58 30 48 30 36 30 18 42 6 60 6z" fill="#8A5CD0"/></svg></div>'),
+    ("Tekstur", "LBP", "Pola permukaan halus seperti ukiran dan ornamen.", TEAL, "#DDF3F1", '<div class="vis dots"></div>'),
+]
+FLOW = [("Segmentasi", "GrabCut memisahkan topeng dari latar. Area topeng dipotong, diubah ke 128×128, dan kecerahannya diratakan dengan CLAHE."),
+        ("Ekstraksi fitur", "Empat vektor dihitung: warna HSV, arah garis HOG, siluet Hu Moments, dan pola permukaan LBP."),
+        ("Normalisasi", "Tiap vektor dinormalisasi dengan statistik koleksi supaya skalanya sebanding."),
+        ("Fusi berbobot", "Kemiripan cosine tiap fitur dibakukan lalu dijumlahkan menurut bobot. Hasilnya diurutkan."),
+        ("Umpan balik", "Topeng yang ditandai mirip menggeser kueri mendekat, yang tidak mirip menjauh (Rocchio).")]
+
+FAQ = [("Foto seperti apa yang memberi hasil terbaik?", "Satu topeng di tengah gambar, latar polos, cahaya cukup, dan wajah topeng menghadap depan. Hindari foto yang memotong sebagian topeng."),
+       ("Format dan ukuran apa yang didukung?", "JPG, JPEG, PNG, BMP, dan WebP. Foto besar diperkecil otomatis oleh sistem. Batas ukuran berkas mengikuti pengaturan Streamlit (bawaan 200 MB)."),
+       ("Apa arti skor pada kartu hasil?", "Skor bukan persentase. Skor adalah jumlah berbobot kemiripan cosine yang sudah dibakukan per pencarian, jadi hanya bermakna untuk membandingkan hasil pada pencarian yang sama."),
+       ("Kenapa hasilnya tidak sesuai harapan?", "Penyebab tersering adalah latar ramai yang membuat pemisahan topeng meleset. Coba foto lain, ubah bobot fitur di panel pengaturan, atau pakai umpan balik."),
+       ("Bagaimana cara kerja umpan balik?", "Centang topeng yang menurut Anda mirip, lalu tekan Sempurnakan hasil. Sistem menggeser pencarian mendekat ke yang mirip dan menjauh dari yang tidak, lalu menampilkan citra baru."),
+       ("Apa beda pilihan cara galeri diproses?", "Foto unggahan selalu dipotong otomatis, jadi pilihan pertama (potong otomatis) paling sesuai dengan kondisi itu. Pilihan kedua memakai potongan dari anotasi."),
+       ("Apakah foto saya disimpan?", "Foto hanya disimpan di memori sesi selama Anda memakai aplikasi dan tidak ditulis ke berkas oleh aplikasi ini. Tombol Cari foto lain menghapusnya dari sesi."),
+       ("Bisakah perkiraan jenis topeng dipercaya sepenuhnya?", "Tidak sepenuhnya. Perkiraan dihitung dari jenis yang muncul di sepuluh hasil teratas. Lihat halaman Riset untuk ketepatan sebenarnya per jenis.")]
+
+
+def page_home():
+    P = get_perf()
+    try:
+        uris = lens_uris(model, str(model_dir))
+    except Exception:
+        uris = []
+    lens = f'<div class="lens" style="background-image:url(\'{uris[0]}\')"></div>' if uris else ""
+    with keyed_container("hero"):
+        a, b = st.columns([1.05, 1], gap="large")
+        with a:
+            st.markdown('<span class="ey">PENCARIAN TOPENG BERBASIS ISI CITRA</span>'
+                        '<div class="hero-h">Satu foto topeng,<span>sepuluh yang paling mirip.</span></div>'
+                        '<p class="hero-p">Tapel membaca warna, garis, siluet, dan tekstur topeng dari foto Anda, lalu mencari citra '
+                        'yang paling dekat di seluruh koleksi. Tandai yang memang mirip, dan hasilnya disempurnakan.</p>', unsafe_allow_html=True)
+            b1, b2, _ = st.columns([1.15, 1.25, .5], gap="small")
+            b1.button("Cari Topeng", type="primary", key="hero_go1", on_click=goto, args=("Pencarian",), **FULL_BTN)
+            b2.button("Lihat Cara Kerja", key="hero_go2", on_click=goto, args=("Cara Kerja",), **FULL_BTN)
+            st.markdown(f'<div class="facts"><div><b>{idr(model.meta["n_gallery"])}</b><span>citra koleksi</span></div>'
+                        f'<div><b>{len(model.meta["classes"])}</b><span>jenis topeng</span></div>'
+                        f'<div><b>{len(BLOCKS)}</b><span>fitur visual</span></div></div>', unsafe_allow_html=True)
+        with b:
+            st.markdown(f'<div class="vis-wrap"><div class="vis-circle"></div><div class="vis-mask">{MASK_SVG}</div>{lens}'
+                        f'<div class="chip" style="left:0;top:12%"><i style="background:{GOLD}"></i>Warna</div>'
+                        f'<div class="chip" style="right:2%;top:8%"><i style="background:{LAV}"></i>Siluet</div>'
+                        f'<div class="chip" style="left:2%;bottom:20%"><i style="background:{BLUE}"></i>Garis</div>'
+                        f'<div class="chip" style="left:38%;bottom:0"><i style="background:{TEAL}"></i>Tekstur</div></div>', unsafe_allow_html=True)
+
+    with keyed_container("sec_w1"):
+        center_head("FITUR", "Dari satu foto sampai penjelasan hasil", "Semua yang dibutuhkan untuk mengenali topeng Bali, tanpa keahlian teknis.")
+        st.markdown('<div class="icards">' + "".join(
+            f'<div class="icard"><div class="icon" style="--c:{CARD_COLORS[i][0]};--tint:{CARD_COLORS[i][1]}"><svg viewBox="0 0 24 24">{ICONS[ic]}</svg></div>'
+            f'<b>{t}</b><p>{d}</p></div>' for i, (ic, t, d) in enumerate(FEATURES)) + "</div>", unsafe_allow_html=True)
+
+    with keyed_container("sec_s1"):
+        center_head("FITUR VISUAL", "Empat cara sistem melihat topeng", "Masing-masing dihitung terpisah, lalu digabung menurut bobot.")
+        st.markdown('<div class="fcards">' + "".join(
+            f'<div class="fc" style="--c:{c};--tint:{tint}">{vis}<b>{t}</b><small>{m}</small><p>{d}</p></div>' for t, m, d, c, tint, vis in FEATS) + "</div>",
+            unsafe_allow_html=True)
+
+    with keyed_container("sec_w2"):
+        center_head("KOLEKSI", "Jenis topeng yang dikenali", "Dari tokoh tua yang bijak sampai Barong pelindung desa.")
+        try:
+            cc = class_cards(model, str(model_dir))
+        except Exception:
+            cc = []
+        st.markdown('<div class="ccards">' + "".join(
+            f'<div class="cc" style="--c:{CARD_COLORS[i % 6][0]};--tint:{CARD_COLORS[i % 6][1]}"><div class="im"><img src="{uri}"></div>'
+            f'<b>{short(lab)}</b><span>{idr(n)} citra. {DESC.get(lab, "").split(". ")[0]}</span></div>' for i, (lab, n, uri) in enumerate(cc)) + "</div>",
+            unsafe_allow_html=True)
+
+    with keyed_container("sec_s2"):
+        center_head("RISET", "Seberapa baik modelnya?", "Angka dari evaluasi notebook pada data uji, ditampilkan apa adanya.")
+        cards = [(idr(model.meta["n_gallery"]), "citra dalam koleksi", f"Dari {len(model.meta['classes'])} jenis topeng Bali.")]
+        if P:
+            sx = P["scenarios"].get("s2b_praproses_otomatis") or P["scenarios"].get("s2_praproses_penuh") or {}
+            if sx.get("model2"):
+                cards.append((f"{sx['model2']['P@10']:.1f}%".replace(".", ","), "ketepatan di 10 hasil teratas",
+                              f"Data uji, potong otomatis. Baseline: {sx['baseline']['P@10']:.1f}%".replace(".", ",") + "."))
+                cards.append((f"{sx['model2']['mAP']:.1f}%".replace(".", ","), "mAP ketat", f"Baseline: {sx['baseline']['mAP']:.1f}%".replace(".", ",") + "."))
+            fd = P.get("feedback_diff")
+            if fd:
+                cards.append((f"{fd['diff']:+.1f}".replace(".", ","), "poin mAP dari umpan balik", f"Setelah {P['feedback_rounds']} putaran, dibanding kontrol."))
+        st.markdown('<div class="kpis">' + "".join(f'<div class="kpi" style="--c:{CARD_COLORS[i][0]}"><b>{x}</b><span>{y}</span><small>{z}</small></div>'
+                                                   for i, (x, y, z) in enumerate(cards[:4])) + "</div>", unsafe_allow_html=True)
+        r1, _ = st.columns([1, 3])
+        r1.button("Lihat riset lengkap", key="home_riset", on_click=goto, args=("Riset",), **FULL_BTN)
+
+    with keyed_container("sec_w3"):
+        center_head("FAQ", "Pertanyaan yang sering muncul", "Tips foto, arti skor, dan jawaban singkat untuk hal yang sering membingungkan.")
+        _l, mid, _r = st.columns([1, 6, 1])
+        with mid:
+            for q, a in FAQ:
+                with st.expander(q):
+                    st.markdown(a)
+
+    with keyed_container("cta"):
+        c1, c2 = st.columns([3, 1], gap="large")
+        c1.markdown('<div class="cta-h">Punya foto topeng yang ingin dikenali?</div>'
+                    '<p class="cta-p">Unggah satu foto, dan dalam beberapa detik Anda mendapat sepuluh topeng paling mirip beserta alasannya.</p>', unsafe_allow_html=True)
+        c2.write("")
+        c2.button("Unggah Foto Sekarang", key="cta_go", on_click=goto, args=("Pencarian",), **FULL_BTN)
+
+
+# ------------------------------------------------------------------ halaman: cari
 def tile(name, uri, rank=None, score=None, top=False, bar=None, note=None):
     badge = f'<span class="mk-rank">{rank}</span>' if rank else ""
     foot = ""
@@ -356,32 +694,80 @@ def tile(name, uri, rank=None, score=None, top=False, bar=None, note=None):
             f'<div class="mk-body"><div class="mk-name">{name}</div>{foot}</div></div>')
 
 
+def stepper(active):
+    names = ["Unggah foto", "Sistem membaca", "Lihat hasil", "Sempurnakan"]
+    st.markdown('<div class="stepper">' + "".join(f'<div class="sp{" on" if i <= active else ""}"><b>{i + 1}</b>{n}</div>'
+                                                  for i, n in enumerate(names)) + "</div>", unsafe_allow_html=True)
+
+
 def page_search():
-    section("Unggah foto", "Gunakan foto satu topeng dengan latar yang tidak terlalu ramai. Format JPG, PNG, BMP, atau WebP.")
-    up = st.file_uploader("Unggah foto topeng", type=["jpg", "jpeg", "png", "bmp", "webp"], label_visibility="collapsed",
-                          key=f"up_{st.session_state.get('up_n', 0)}")
-    if up is None:
-        reset_search()
-        how("<b>Belum ada foto.</b> Setelah foto diunggah, bagian ini akan menampilkan apa yang dibaca sistem, sepuluh topeng "
-            "paling mirip beserta alasannya, perkiraan jenis topeng, dan peta kedekatan di seluruh koleksi.")
-        return
-    raw = up.getvalue()
+    st.markdown('<div class="sub">Gunakan foto satu topeng dengan latar yang tidak terlalu ramai. Format JPG, PNG, BMP, atau WebP.</div>', unsafe_allow_html=True)
+    has = "raw" in st.session_state
+    stepper(0 if not has else (3 if st.session_state.get("hist") else 2))
+
+    with st.expander("Pengaturan pencarian: bobot fitur dan cara galeri diproses"):
+        st.markdown("**Seberapa penting tiap fitur?**")
+        sc = st.columns(4, gap="medium")
+        wc = sc[0].slider("Warna", MINW, 1.0, step=0.05, key="wc", help="Sebaran warna pada area topeng.")
+        wh = sc[1].slider("Garis dan kontur (HOG)", MINW, 1.0, step=0.05, key="wh", help="Arah tepi: alis, hidung, mulut, hiasan.")
+        wu = sc[2].slider("Siluet (Hu Moments)", MINW, 1.0, step=0.05, key="wu", help="Bentuk luar topeng.")
+        wt = sc[3].slider("Tekstur (LBP)", MINW, 1.0, step=0.05, key="wt", help="Pola permukaan halus seperti ukiran.")
+        tot = (wc + wh + wu + wt) or 1.0
+        pc, ph, pu, pt = (round(100 * x / tot) for x in (wc, wh, wu, wt))
+        st.markdown(f'<div class="bar"><i style="width:{pc}%;background:{GOLD}"></i><i style="width:{ph}%;background:{BLUE}"></i>'
+                    f'<i style="width:{pu}%;background:{LAV}"></i><i style="width:{pt}%;background:{TEAL}"></i></div>'
+                    f'<div class="legend"><span>Warna {pc}%</span><span>HOG {ph}%</span><span>Hu {pu}%</span><span>LBP {pt}%</span></div>',
+                    unsafe_allow_html=True)
+        e1, e2 = st.columns([1, 2], gap="medium")
+        e1.button("Kembalikan ke bobot validasi", key="reset_w", on_click=lambda: st.session_state.update(DEFAULTS), **FULL_BTN)
+        e2.selectbox("Cara galeri diproses", tags, key="scen_sel", format_func=lambda t: SCEN_NAMES.get(t, t),
+                     help="Foto unggahan pengguna selalu dipotong otomatis. Pilihan pertama paling sesuai dengan kondisi itu.")
+        st.caption("Bobot awal dipilih otomatis lewat data validasi di notebook." +
+                   (f" Setiap fitur wajib berbobot minimal {100 * MINW:.0f}%, sehingga tekstur (LBP) selalu ikut dihitung." if MINW > 0 else ""))
+
+    if not has:
+        up = st.file_uploader("Unggah foto topeng", type=["jpg", "jpeg", "png", "bmp", "webp"], label_visibility="collapsed",
+                              key=f"up_{st.session_state.get('up_n', 0)}")
+        if up is None:
+            st.markdown('<div class="tips"><div class="tip"><b>Satu topeng saja</b><span>Foto dengan satu topeng di tengah memberi hasil paling tepat.</span></div>'
+                        '<div class="tip"><b>Latar polos</b><span>Latar ramai bisa membuat pemisahan topeng meleset.</span></div>'
+                        '<div class="tip"><b>Cahaya cukup</b><span>Hindari bayangan keras atau foto yang terlalu gelap.</span></div></div>', unsafe_allow_html=True)
+            return
+        st.session_state["raw"] = up.getvalue()
+        st.rerun()
+
+    raw = st.session_state["raw"]
     key = hashlib.md5(raw).hexdigest() + scen
     if st.session_state.get("seen") != key:
         with st.spinner("Membaca foto dan menghitung fitur ..."):
             try:
                 start_search(raw, scen)
             except ValueError as e:
-                st.error(str(e))
+                st.error(f"{e} Unggah foto lain.")
+                reset_search()
                 return
         st.session_state["seen"] = key
 
     sess, ex = st.session_state["sess"], st.session_state["expl"]
     weights = blocks_to_weights(wc, wh, wu, wt)
     results = model.rank(sess, weights, TOP_K)
+    zs = {b: zscore(model.gn[b] @ sess.qb[b]) if model.info["zscore"] else model.gn[b] @ sess.qb[b] for b in BLOCKS}
+    contrib = {i["id"]: {g: sum(weights.get(b, 0) * float(zs[b][i["id"]]) for b in bl) for g, bl in GROUPS.items()} for i in results}
+    cnt = Counter(r["label"] for r in results).most_common()
+    name, k = cnt[0]
+    top = results[0]
+    verdict = "Mayoritas jelas, perkiraan ini cukup kuat." if k >= 6 else ("Cukup condong, tetapi ada jenis lain yang berdekatan." if k >= 4
+                                                                       else "Hasil bercampur, perkiraan ini kurang pasti.")
+    top_uri = thumb_uri(top["thumb"]) if top["thumb"] and Path(top["thumb"]).exists() else ""
+    bar_w = (f'<div class="bar"><i style="width:{round(100 * weights["hsv"])}%;background:{GOLD}"></i><i style="width:{round(100 * weights["hog"])}%;background:{BLUE}"></i>'
+             f'<i style="width:{round(100 * weights["hu"])}%;background:{LAV}"></i><i style="width:{round(100 * weights["lbp"])}%;background:{TEAL}"></i></div>')
 
-    # ---- yang dibaca sistem
-    section("Yang dibaca sistem", "Foto diperkecil, topeng dipisahkan dari latar, lalu empat jenis fitur dihitung dari area topeng saja.")
+    top_l, top_r = st.columns([5, 1.3], gap="small")
+    top_l.markdown(f'<div class="sub" style="margin:0;padding-top:.5rem">Putaran umpan balik <b style="color:var(--ink)">{sess.round}</b>. '
+                   'Foto Anda sudah dibaca; hasil di bawah mengikuti bobot fitur yang aktif.</div>', unsafe_allow_html=True)
+    top_r.button("Cari foto lain", key="new_top", on_click=new_photo, **FULL_BTN)
+
+    section("Cara sistem membaca foto Anda", "Sebelum mencari, foto dipisahkan dari latarnya lalu diubah menjadi empat jenis angka: warna, garis, siluet, dan tekstur.")
     items = [(st.session_state["q_uri"], "Foto Anda", "Gambar asli yang diunggah."),
              (ex["crop"], "Area topeng", "Hasil segmentasi dan pemotongan. Latar digelapkan."),
              (ex["sil"], "Siluet", "Dipakai untuk Hu Moments, yaitu ukuran bentuk luar."),
@@ -394,12 +780,21 @@ def page_search():
                 '<div class="cap">Lima kelompok warna terbesar pada area topeng. Lebar tiap blok sesuai luas warnanya. '
                 'Fitur warna sebenarnya berupa histogram HSV 16×4×4, bukan lima warna ini; palet ini hanya ringkasan visualnya.</div></div>',
                 unsafe_allow_html=True)
+    how("<b>Alurnya.</b> Foto Anda dipotong ke area topeng, empat fitur dihitung dari area itu, lalu dibandingkan dengan fitur setiap citra koleksi. "
+        "Skor tiap fitur digabung menurut bobot, dan sepuluh skor tertinggi ditampilkan di bawah.")
 
-    # ---- hasil
-    section(f'Sepuluh paling mirip<span class="pill">putaran umpan balik {sess.round}</span>',
-            "Urutan berdasarkan skor gabungan. Centang topeng yang memang mirip dengan foto Anda. Yang tidak dicentang dianggap tidak mirip.")
-    zs = {b: zscore(model.gn[b] @ sess.qb[b]) if model.info["zscore"] else model.gn[b] @ sess.qb[b] for b in BLOCKS}
-    contrib = {i["id"]: {g: sum(weights.get(b, 0) * float(zs[b][i["id"]]) for b in bl) for g, bl in GROUPS.items()} for i in results}
+    st.markdown(
+        f'<div class="sumrow"><div class="sc big"><div class="lb">Perkiraan jenis topeng</div><div class="vname">{short(name)}</div>'
+        f'<div class="conf"><i style="width:{100 * k / len(results):.0f}%"></i></div>'
+        f'<div class="cap"><b>{k} dari {len(results)}</b> hasil teratas bertipe ini. {verdict}</div></div>'
+        f'<div class="sc"><div class="lb">Pencocokan terbaik</div><div class="bestrow"><img src="{top_uri}"><div>'
+        f'<div class="disp" style="font-size:1.25rem;line-height:1.2">{short(top["label"])}</div><div class="cap">skor {top["score"]:.2f}</div></div></div></div>'
+        f'<div class="sc"><div class="lb">Bobot fitur aktif</div>{bar_w}'
+        f'<div class="legend"><span>Warna</span><span>HOG</span><span>Hu</span><span>LBP</span></div>'
+        f'<div class="cap">Ubah bobot di panel pengaturan di atas.</div></div></div>', unsafe_allow_html=True)
+
+    # ---- sepuluh hasil
+    section("Sepuluh paling mirip", "Centang topeng yang memang mirip dengan foto Anda. Yang tidak dicentang dianggap tidak mirip.")
     top_score = max(results[0]["score"], 1e-6)
     picked = 0
     for start in range(0, len(results), 5):
@@ -413,101 +808,97 @@ def page_search():
                             unsafe_allow_html=True)
                 picked += st.checkbox("Mirip", key=f"rel_{sess.round}_{r['id']}")
         st.write("")
-    how("<b>Cara membaca kartu.</b> Bar emas menunjukkan skor dibanding peringkat 1. Titik berwarna di kanan bawah menandai fitur "
-        "yang paling menyumbang skor: <span class='dot' style='background:%s'></span>warna, <span class='dot' style='background:%s'></span>garis (HOG), "
-        "<span class='dot' style='background:%s'></span>siluet (Hu), <span class='dot' style='background:%s'></span>tekstur (LBP). Setelah menandai, tekan <b>Sempurnakan hasil</b>. Topeng yang sudah "
-        "dinilai tidak ditampilkan lagi pada putaran berikutnya." % (GOLD, TEAL, "#5B8DB8", LAV))
+    how("<b>Cara membaca kartu.</b> Bar emas menunjukkan skor dibanding peringkat 1. Titik berwarna di kanan bawah menandai fitur yang paling menyumbang skor: "
+        f"<span class='dot' style='background:{GOLD}'></span>warna, <span class='dot' style='background:{BLUE}'></span>garis (HOG), "
+        f"<span class='dot' style='background:{LAV}'></span>siluet (Hu), <span class='dot' style='background:{TEAL}'></span>tekstur (LBP). "
+        "Setelah menandai, tekan <b>Sempurnakan hasil</b>. Topeng yang sudah dinilai tidak ditampilkan lagi pada putaran berikutnya.")
     b1, b2, b3 = st.columns([2.2, 1.2, 1.2], gap="small")
-    b1.markdown(f'<div style="padding-top:.45rem;color:var(--mute)">{picked} dipilih mirip, {len(results) - picked} tidak mirip</div>',
-                unsafe_allow_html=True)
+    b1.markdown(f'<div style="padding-top:.45rem;color:var(--mute)">{picked} dipilih mirip, {len(results) - picked} tidak mirip</div>', unsafe_allow_html=True)
     b2.button("Sempurnakan hasil", type="primary", on_click=send_feedback, **FULL_BTN)
-    b3.button("Cari foto lain", on_click=new_photo, **FULL_BTN)
+    csv = pd.DataFrame([{"Peringkat": n + 1, "Jenis": r["label"], "Skor": round(float(r["score"]), 4)} for n, r in enumerate(results)])
+    b3.download_button("Unduh hasil (CSV)", csv.to_csv(index=False).encode("utf-8"), "hasil_pencarian_topeng.csv", "text/csv", **FULL_BTN)
 
-    # ---- perkiraan jenis
-    section("Perkiraan jenis topeng", "Dihitung dari jenis yang muncul di sepuluh hasil. Ini perkiraan berdasarkan kemiripan, bukan klasifikasi pasti.")
-    cnt = Counter(r["label"] for r in results).most_common()
-    c1, c2 = st.columns([1, 1.1], gap="large")
-    with c1:
-        fig = go.Figure(go.Pie(labels=[short(k) for k, _ in cnt], values=[v for _, v in cnt], hole=0.62, sort=False,
-                               marker=dict(colors=CLASS_COLORS, line=dict(color="#101815", width=2)),
-                               textinfo="value", hovertemplate="%{label}: %{value} dari 10<extra></extra>"))
-        fig.update_layout(annotations=[dict(text=f"<b>{short(cnt[0][0])}</b><br>{cnt[0][1]} dari {len(results)}", showarrow=False,
-                                            font=dict(size=15, color=IVORY))], showlegend=True)
-        show(fig, 330)
-    with c2:
-        name, k = cnt[0]
-        st.markdown(f'<div class="panel"><h4>{short(name)}</h4><div class="sub" style="margin:0">{DESC.get(name, "Jenis topeng pada koleksi ini.")}</div>'
-                    f'<div class="cap" style="margin-top:.8rem">Muncul <b style="color:var(--ink)">{k} dari {len(results)}</b> hasil teratas. '
-                    f'{"Mayoritas jelas, sehingga perkiraan ini cukup kuat." if k >= 6 else "Hasil bercampur: beberapa jenis berdekatan, jadi perkiraan ini kurang pasti."} '
-                    'Ringkasan karakter adalah gambaran umum dan sebaiknya dicek ke rujukan budaya.</div></div>', unsafe_allow_html=True)
+    # ---- analisis
+    section("Telusuri hasilnya", "Lihat jenis yang muncul, alasan peringkat, dan letak foto Anda di antara koleksi.")
+    t2, t3, t4, t5 = st.tabs(["Jenis topeng", "Alasan peringkat", "Peta kedekatan", "Dampak umpan balik"])
 
-    # ---- kenapa
-    section("Kenapa hasilnya begini?", "Skor tiap topeng adalah jumlah kontribusi warna, garis (HOG), siluet (Hu), dan tekstur (LBP). Bar ke kiri berarti fitur itu di bawah rata-rata koleksi.")
+    with t2:
+        c1, c2 = st.columns([1, 1.1], gap="large")
+        with c1:
+            fig = pgo.Figure(pgo.Pie(labels=[short(x) for x, _ in cnt], values=[v for _, v in cnt], hole=0.62, sort=False,
+                                   marker=dict(colors=CLASS_COLORS, line=dict(color="#FFFFFF", width=2)),
+                                   textinfo="value", hovertemplate="%{label}: %{value} dari 10<extra></extra>"))
+            fig.update_layout(annotations=[dict(text=f"<b>{short(name)}</b><br>{k} dari {len(results)}", showarrow=False,
+                                                font=dict(size=15, color=INK))], showlegend=True)
+            show(fig, 340)
+        with c2:
+            st.markdown(f'<div class="panel"><h4>{short(name)}</h4><div class="sub" style="margin:0">{DESC.get(name, "Jenis topeng pada koleksi ini.")}</div>'
+                        f'<div class="cap" style="margin-top:.8rem">{verdict} Ini perkiraan berdasarkan kemiripan, bukan klasifikasi pasti. '
+                        'Ringkasan karakter adalah gambaran umum dan sebaiknya dicek ke rujukan budaya.</div></div>', unsafe_allow_html=True)
+
     labels = [f"#{n + 1} {short(r['label'])}" for n, r in enumerate(results)]
-    fig = go.Figure()
-    for g in GROUPS:
-        fig.add_bar(y=labels, x=[contrib[r["id"]][g] for r in results], name=g, orientation="h", marker_color=GROUP_COLOR[g],
-                    hovertemplate="%{y}<br>" + g + ": %{x:.2f}<extra></extra>")
-    fig.update_layout(barmode="relative", yaxis=dict(autorange="reversed"), xaxis_title="Kontribusi ke skor")
-    show(fig, 400)
-    pick = st.selectbox("Bandingkan satu hasil secara rinci", range(len(results)), format_func=lambda n: labels[n])
-    r = results[pick]
-    d1, d2, d3 = st.columns([1, 1, 1.6], gap="medium")
-    d1.markdown(f'<div class="panel"><h4>Topeng Anda</h4><img class="pic" src="{uri_from_bgr(ex["crop_bgr"], 300)}"></div>', unsafe_allow_html=True)
-    d2.markdown(f'<div class="panel"><h4>#{pick + 1} {short(r["label"])}</h4><img class="pic" src="{thumb_uri(r["thumb"]) if r["thumb"] else ""}"></div>',
-                unsafe_allow_html=True)
-    with d3:
-        vals = [float(zs[b][r["id"]]) for b in BLOCKS]
-        fig = go.Figure(go.Bar(y=[BLOCK_NAME[b] for b in BLOCKS], x=vals, orientation="h",
-                               marker_color=[TEAL if v >= 0 else "#C0573F" for v in vals], text=[f"{v:+.1f}" for v in vals],
-                               textposition="outside", hovertemplate="%{y}: %{x:.2f}<extra></extra>"))
-        fig.update_layout(title=dict(text="Kemiripan per fitur", font=dict(size=14)), yaxis=dict(autorange="reversed"),
-                          xaxis_title="Simpangan baku di atas rata-rata koleksi")
-        show(fig, 300)
-    how("<b>Membaca grafik.</b> Angka +2 berarti topeng itu jauh lebih mirip dengan foto Anda pada fitur tersebut dibanding topeng "
-        "koleksi pada umumnya. Semua fitur ikut menentukan peringkat sesuai bobotnya; grafik ini memperlihatkan kemiripan tiap fitur sebelum dibobot.")
+    with t3:
+        st.markdown('<div class="sub">Skor tiap topeng adalah jumlah kontribusi warna, garis (HOG), siluet (Hu), dan tekstur (LBP). '
+                    'Bar ke kiri berarti fitur itu di bawah rata-rata koleksi.</div>', unsafe_allow_html=True)
+        fig = pgo.Figure()
+        for g in GROUPS:
+            fig.add_bar(y=labels, x=[contrib[r["id"]][g] for r in results], name=g, orientation="h", marker_color=GROUP_COLOR[g],
+                        hovertemplate="%{y}<br>" + g + ": %{x:.2f}<extra></extra>")
+        fig.update_layout(barmode="relative", yaxis=dict(autorange="reversed"), xaxis_title="Kontribusi ke skor")
+        show(fig, 400)
+        pick = st.selectbox("Bandingkan satu hasil secara rinci", range(len(results)), format_func=lambda n: labels[n])
+        r = results[pick]
+        d1, d2, d3 = st.columns([1, 1, 1.6], gap="medium")
+        d1.markdown(f'<div class="panel"><h4>Topeng Anda</h4><img class="pic" src="{uri_from_bgr(ex["crop_bgr"], 300)}"></div>', unsafe_allow_html=True)
+        d2.markdown(f'<div class="panel"><h4>#{pick + 1} {short(r["label"])}</h4><img class="pic" src="{thumb_uri(r["thumb"]) if r["thumb"] else ""}"></div>',
+                    unsafe_allow_html=True)
+        with d3:
+            vals = [float(zs[b][r["id"]]) for b in BLOCKS]
+            fig = pgo.Figure(pgo.Bar(y=[BLOCK_NAME[b] for b in BLOCKS], x=vals, orientation="h",
+                                   marker_color=[TEAL if v >= 0 else BRICK for v in vals], text=[f"{v:+.1f}" for v in vals],
+                                   textposition="outside", hovertemplate="%{y}: %{x:.2f}<extra></extra>"))
+            fig.update_layout(title=dict(text="Kemiripan per fitur", font=dict(size=14)), yaxis=dict(autorange="reversed"),
+                              xaxis_title="Simpangan baku di atas rata-rata koleksi")
+            show(fig, 300)
+        how("<b>Membaca grafik.</b> Angka +2 berarti topeng itu jauh lebih mirip dengan foto Anda pada fitur tersebut dibanding topeng "
+            "koleksi pada umumnya. Semua fitur ikut menentukan peringkat sesuai bobotnya; grafik ini memperlihatkan kemiripan tiap fitur sebelum dibobot.")
 
-    # ---- peta
-    section("Peta kedekatan koleksi", "Setiap titik adalah satu citra koleksi. Titik yang berdekatan memiliki fitur yang mirip. Klik nama jenis di legenda untuk menyembunyikannya.")
-    coords, comps, mu, var = pca_map(model, scen)
-    qxy = (np.hstack([sess.qb[b] for b in BLOCKS]) - mu) @ comps.T
-    labs = np.array(model.labels)
-    fig = go.Figure()
-    for k, c in enumerate(sorted(set(labs))):
-        m = labs == c
-        fig.add_trace(go.Scattergl(x=coords[m, 0], y=coords[m, 1], mode="markers", name=short(c), opacity=0.55,
-                                   marker=dict(size=5, color=CLASS_COLORS[k % len(CLASS_COLORS)]),
-                                   hovertemplate=short(c) + "<extra></extra>"))
-    ids = [r["id"] for r in results]
-    fig.add_trace(go.Scatter(x=coords[ids, 0], y=coords[ids, 1], mode="markers+text", name="10 hasil",
-                             text=[str(n + 1) for n in range(len(ids))], textposition="top center", textfont=dict(color=IVORY),
-                             marker=dict(size=15, symbol="circle-open", line=dict(width=2.5, color=IVORY))))
-    fig.add_trace(go.Scatter(x=[qxy[0]], y=[qxy[1]], mode="markers", name="Foto Anda",
-                             marker=dict(size=22, symbol="star", color=GOLD, line=dict(width=2, color="#101815"))))
-    fig.update_layout(xaxis=dict(showticklabels=False, title=f"Dimensi 1"), yaxis=dict(showticklabels=False, title="Dimensi 2"))
-    show(fig, 520)
-    how(f"<b>Catatan.</b> Peta ini meringkas ribuan dimensi fitur menjadi dua, sehingga hanya {100 * var:.0f}% variasi data yang tergambar. "
-        "Dua titik yang tampak berdekatan belum tentu benar-benar dekat, tetapi kelompok yang jelas terpisah biasanya memang berbeda.")
+    with t4:
+        coords, comps, mu, var = pca_map(model, scen)
+        qxy = (np.hstack([sess.qb[b] for b in BLOCKS]) - mu) @ comps.T
+        labs = np.array(model.labels)
+        fig = pgo.Figure()
+        for kk, c in enumerate(sorted(set(labs))):
+            m = labs == c
+            fig.add_trace(pgo.Scattergl(x=coords[m, 0], y=coords[m, 1], mode="markers", name=short(c), opacity=0.6,
+                                       marker=dict(size=5, color=CLASS_COLORS[kk % len(CLASS_COLORS)]), hovertemplate=short(c) + "<extra></extra>"))
+        ids = [r["id"] for r in results]
+        fig.add_trace(pgo.Scatter(x=coords[ids, 0], y=coords[ids, 1], mode="markers+text", name="10 hasil",
+                                 text=[str(n + 1) for n in range(len(ids))], textposition="top center", textfont=dict(color=INK),
+                                 marker=dict(size=15, symbol="circle-open", line=dict(width=2.5, color=INK))))
+        fig.add_trace(pgo.Scatter(x=[qxy[0]], y=[qxy[1]], mode="markers", name="Foto Anda",
+                                 marker=dict(size=22, symbol="star", color=GOLD, line=dict(width=2, color=INK))))
+        fig.update_layout(xaxis=dict(showticklabels=False, title="Dimensi 1"), yaxis=dict(showticklabels=False, title="Dimensi 2"))
+        show(fig, 520)
+        how(f"<b>Catatan.</b> Setiap titik adalah satu citra koleksi, dan titik yang berdekatan memiliki fitur yang mirip. Klik nama jenis di legenda untuk menyembunyikannya. "
+            f"Peta ini meringkas ribuan dimensi fitur menjadi dua, sehingga hanya {100 * var:.0f}% variasi data yang tergambar. "
+            "Dua titik yang tampak berdekatan belum tentu benar-benar dekat, tetapi kelompok yang jelas terpisah biasanya memang berbeda.")
 
-    # ---- riwayat
-    if st.session_state["hist"]:
-        section("Dampak umpan balik", "Jumlah hasil yang Anda tandai mirip pada tiap putaran. Jika umpan balik bekerja, angkanya cenderung naik.")
-        h = pd.DataFrame(st.session_state["hist"])
-        fig = go.Figure(go.Bar(x=[f"Putaran {p}" for p in h["Putaran"]], y=h["Mirip"], marker_color=GOLD, text=h["Mirip"], textposition="outside"))
-        fig.update_layout(yaxis=dict(range=[0, TOP_K + 1], title="Dari 10 hasil"))
-        show(fig, 280)
+    with t5:
+        if st.session_state["hist"]:
+            st.markdown('<div class="sub">Jumlah hasil yang Anda tandai mirip pada tiap putaran. Jika umpan balik bekerja, angkanya cenderung naik.</div>', unsafe_allow_html=True)
+            h = pd.DataFrame(st.session_state["hist"])
+            fig = pgo.Figure(pgo.Bar(x=[f"Putaran {p}" for p in h["Putaran"]], y=h["Mirip"], marker_color=GOLD, text=h["Mirip"], textposition="outside"))
+            fig.update_layout(yaxis=dict(range=[0, TOP_K + 1], title="Dari 10 hasil"))
+            show(fig, 300)
+        else:
+            how("<b>Belum ada umpan balik.</b> Centang topeng yang mirip lalu tekan <b>Sempurnakan hasil</b>. Grafik dampaknya muncul di sini.")
 
 
-# ------------------------------------------------------------------ tab: cara kerja
+# ------------------------------------------------------------------ halaman: cara kerja
 def page_how():
     section("Dari foto ke hasil", "Lima tahap yang sama dijalankan untuk setiap foto yang diunggah.")
-    st.markdown('<div class="flow">'
-                '<div class="step"><b>Segmentasi</b><span>GrabCut memisahkan topeng dari latar. Area topeng dipotong, diubah ke 128×128, dan kecerahannya diratakan dengan CLAHE.</span></div>'
-                '<div class="step"><b>Ekstraksi fitur</b><span>Empat vektor dihitung: warna HSV, arah garis HOG, siluet Hu Moments, dan pola permukaan LBP.</span></div>'
-                '<div class="step"><b>Normalisasi</b><span>Tiap vektor dinormalisasi dengan statistik koleksi supaya skalanya sebanding.</span></div>'
-                '<div class="step"><b>Fusi berbobot</b><span>Kemiripan cosine tiap fitur dibakukan lalu dijumlahkan menurut bobot. Hasilnya diurutkan.</span></div>'
-                '<div class="step"><b>Umpan balik</b><span>Topeng yang ditandai mirip menggeser kueri mendekat, yang tidak mirip menjauh (Rocchio).</span></div></div>',
-                unsafe_allow_html=True)
+    st.markdown('<div class="steps">' + "".join(f'<div class="step"><b>{t}</b><span>{d}</span></div>' for t, d in FLOW) + "</div>", unsafe_allow_html=True)
     section("Empat fitur yang dipakai")
     st.markdown(
         '<table class="t"><tr><th>Fitur</th><th>Menangkap</th><th>Dimensi</th><th>Cara hitung</th></tr>'
@@ -530,9 +921,10 @@ def page_how():
         "<b>Bobot.</b> Menentukan seberapa besar tiap fitur memengaruhi skor. Bobot awal dipilih dari data validasi di notebook.<br>"
         "<b>Residual ranking.</b> Topeng yang sudah Anda nilai dikeluarkan dari putaran berikutnya, supaya yang muncul selalu citra baru.<br>"
         "<b>Segmentasi otomatis.</b> Foto Anda tidak punya kotak anotasi, jadi topeng dicari sendiri oleh GrabCut. Pada foto berlatar ramai, tahap ini bisa meleset dan hasil pencarian ikut menurun.")
+    st.button("Coba dengan foto Anda", type="primary", key="how_go", on_click=goto, args=("Pencarian",))
 
 
-# ------------------------------------------------------------------ tab: performa
+# ------------------------------------------------------------------ halaman: performa
 def pct(x, d=1):
     return "-" if x is None else f"{x:.{d}f}".replace(".", ",") + "%"
 
@@ -546,7 +938,7 @@ SCEN_SHORT = {"s1_resize_saja": "Skenario 1\nhanya resize", "s2_praproses_penuh"
 
 
 def page_perf():
-    P = getattr(model, "performance", None) or load_performance(str(model_dir))
+    P = get_perf()
     if not P:
         st.info(f"Ringkasan performa belum ada. Berkas `performance.json` tidak ditemukan di `{model_dir}`. "
                 "Pastikan notebook yang dijalankan adalah `citra_local.ipynb` versi terbaru sampai sel 15c, dan folder model itu yang dipakai aplikasi.")
@@ -574,8 +966,8 @@ def page_perf():
         st.markdown("**Model usulan lawan baseline pada tiap skenario**")
         keys = [k for k in SCEN_SHORT if k in S and S[k].get("model2")]
         sk = [SCEN_SHORT[k] for k in keys]
-        fig = go.Figure()
-        for nm, key, colr in (("Baseline [16]", "baseline", SAGE), ("Model 1", "model1", TEAL), ("Model 2", "model2", GOLD)):
+        fig = pgo.Figure()
+        for nm, key, colr in (("Baseline [16]", "baseline", SAGE), ("Model 1", "model1", BLUE), ("Model 2", "model2", MAROON)):
             fig.add_bar(x=sk, y=[S[k][key]["mAP"] for k in keys], name=nm, marker_color=colr,
                         text=[f"{S[k][key]['mAP']:.1f}" for k in keys], textposition="outside")
         top = max([S[k][m]["mAP"] for k in keys for m in ("baseline", "model1", "model2")] or [1])
@@ -588,16 +980,16 @@ def page_perf():
                                                   .replace("Model 2b (tambahan): ", "Model 2b\n"), r["mAP"]) for r in P["ablation"]]
         rows.sort(key=lambda t: t[1])
         names, vals = [r[0] for r in rows], [r[1] for r in rows]
-        cols = [GOLD if n.startswith("Model 2\n") else SAGE for n in names]
-        fig = go.Figure(go.Bar(y=names, x=vals, orientation="h", text=[f"{v:.1f}" for v in vals], textposition="outside", marker_color=cols))
+        cols = [MAROON if n.startswith("Model 2\n") else SAGE for n in names]
+        fig = pgo.Figure(pgo.Bar(y=names, x=vals, orientation="h", text=[f"{v:.1f}" for v in vals], textposition="outside", marker_color=cols))
         fig.update_layout(xaxis_range=[0, max(vals) * 1.2], xaxis_title="mAP ketat (%)")
         show(fig, 420)
 
     section("Per jenis topeng", "P@10 pada Skenario 2 (data uji). Jenis dengan wajah yang khas lebih mudah ditemukan.")
     pc_ = sorted(P["per_class"], key=lambda r: -(r["model2"] or 0))
-    fig = go.Figure()
+    fig = pgo.Figure()
     fig.add_bar(x=[short(r["label"]) for r in pc_], y=[r["baseline"] for r in pc_], name="Baseline [16]", marker_color=SAGE)
-    fig.add_bar(x=[short(r["label"]) for r in pc_], y=[r["model2"] for r in pc_], name="Model 2", marker_color=GOLD)
+    fig.add_bar(x=[short(r["label"]) for r in pc_], y=[r["model2"] for r in pc_], name="Model 2", marker_color=MAROON)
     fig.update_layout(barmode="group", yaxis_title="P@10 (%)", yaxis_range=[0, 105])
     show(fig, 380)
 
@@ -606,7 +998,7 @@ def page_perf():
         section("Efek umpan balik", f"{P['feedback_rounds']} putaran Rocchio dibanding kontrol tanpa umpan balik pada galeri sisa yang sama besar.")
         fb = P["feedback"]
         r = [f"Putaran {x}" for x in fb["rounds"]]
-        fig = go.Figure()
+        fig = pgo.Figure()
         fig.add_scatter(x=r, y=fb["rf_mAP"], name="Dengan umpan balik", mode="lines+markers", line=dict(color=GOLD, width=3))
         fig.add_scatter(x=r, y=fb["control_mAP"], name="Kontrol", mode="lines+markers", line=dict(color=SAGE, width=3, dash="dot"))
         fig.update_layout(yaxis_title="mAP ketat (%)")
@@ -614,8 +1006,8 @@ def page_perf():
     with c2:
         rb = P["robust"]
         section("Ketahanan terhadap gangguan", f"mAP ketat ({rb['scenario']}) setelah foto kueri diubah.")
-        fig = go.Figure()
-        for nm, key, colr in (("Baseline [16]", "baseline", SAGE), ("Model 1", "model1", TEAL), ("Model 2", "model2", GOLD)):
+        fig = pgo.Figure()
+        for nm, key, colr in (("Baseline [16]", "baseline", SAGE), ("Model 1", "model1", BLUE), ("Model 2", "model2", MAROON)):
             fig.add_bar(x=rb["cases"], y=rb[key], name=nm, marker_color=colr)
         fig.update_layout(barmode="group", yaxis_title="mAP ketat (%)")
         show(fig, 320)
@@ -629,26 +1021,27 @@ def page_perf():
         "yang terpotong, dan jenis yang mirip seperti ketiga Barong sulit dibedakan hanya dari fitur visual.")
 
 
-# ------------------------------------------------------------------ tab: koleksi
+# ------------------------------------------------------------------ halaman: koleksi
 def page_coll():
     df = model.gallery
     section("Isi koleksi", f"{idr(len(df))} citra dari {df['label'].nunique()} jenis topeng.")
     if "split" in df:
         ct = pd.crosstab(df["label"], df["split"])
         ct = ct.loc[ct.sum(axis=1).sort_values().index]
-        fig = go.Figure()
+        fig = pgo.Figure()
         for k, s in enumerate(ct.columns):
-            fig.add_bar(y=[short(i) for i in ct.index], x=ct[s], name=str(s), orientation="h", marker_color=[GOLD, TEAL, LAV, SAGE][k % 4])
+            fig.add_bar(y=[short(i) for i in ct.index], x=ct[s], name=str(s), orientation="h", marker_color=[GOLD, BLUE, LAV, SAGE][k % 4])
         fig.update_layout(barmode="stack", xaxis_title="Jumlah citra")
     else:
         vc = df["label"].value_counts().sort_values()
-        fig = go.Figure(go.Bar(y=[short(i) for i in vc.index], x=vc.values, orientation="h", marker_color=GOLD))
+        fig = pgo.Figure(pgo.Bar(y=[short(i) for i in vc.index], x=vc.values, orientation="h", marker_color=GOLD))
     show(fig, 470)
     section("Jelajahi jenis topeng", "Pilih satu jenis untuk melihat contoh citranya.")
     cl = sorted(df["label"].unique())
-    sel = st.selectbox("Jenis", cl, format_func=short, label_visibility="collapsed")
-    ids = df.index[df["label"] == sel].tolist()
-    seed = st.number_input("Acak contoh", 0, 999, 0, help="Ganti angka untuk melihat contoh lain.")
+    f1, f2 = st.columns([3, 1], gap="medium")
+    sel = f1.selectbox("Jenis", cl, format_func=short, label_visibility="collapsed")
+    seed = f2.number_input("Acak contoh", 0, 999, 0, help="Ganti angka untuk melihat contoh lain.")
+    ids = np.flatnonzero(df["label"].to_numpy() == sel).tolist()
     sample = random.Random(int(seed)).sample(ids, min(10, len(ids)))
     if sel in DESC:
         how(DESC[sel])
@@ -658,11 +1051,91 @@ def page_coll():
         st.write("")
 
 
-with tab_search:
-    page_search()
-with tab_how:
-    page_how()
-with tab_perf:
-    page_perf()
-with tab_coll:
-    page_coll()
+# ------------------------------------------------------------------ halaman: kontak
+MAIL_TO = "sofyan35142@webmail.umm.ac.id"
+INSTITUSI = "Universitas Muhammadiyah Malang"
+DEVS = ["Mukhamad Sofyan", "Rizqullah Zuhayr Alfito Khan", "Luqmanul Hakim"]
+MAP_Q = "Universitas+Muhammadiyah+Malang+Kampus+3"
+MAP_URL = f"https://www.google.com/maps/search/?api=1&query={MAP_Q}"
+
+
+def _initials(name):
+    w = [x for x in name.split() if x]
+    return (w[0][0] + (w[-1][0] if len(w) > 1 else "")).upper() if w else "?"
+
+
+def page_kontak():
+    left, right = st.columns([1.1, 1], gap="large")
+    with left:
+        with keyed_container("kform"):
+            with st.form("kontak_form", border=False):
+                nama = st.text_input("Nama")
+                email = st.text_input("Email Anda")
+                pesan = st.text_area("Pesan, saran, atau laporan masalah", height=170)
+                ok = st.form_submit_button("Siapkan email", type="primary")
+            if ok:
+                if not (nama.strip() and pesan.strip()):
+                    st.warning("Nama dan pesan wajib diisi.")
+                else:
+                    from urllib.parse import quote
+                    body = f"Nama: {nama}\nEmail: {email}\n\n{pesan}"
+                    st.link_button("Buka di aplikasi email", f"mailto:{MAIL_TO}?subject={quote('[Tapel] Pesan dari ' + nama)}&body={quote(body)}", **_full(st.link_button))
+    with right:
+        st.markdown(
+            f'<div class="kcard"><div class="icon" style="--c:#6E1B30;--tint:#F3E1E6"><svg viewBox="0 0 24 24">{ICONS["mail"]}</svg></div>'
+            f'<div><b>Email</b><a href="mailto:{MAIL_TO}">{MAIL_TO}</a></div></div>'
+            f'<div class="kcard"><div class="icon" style="--c:#6E1B30;--tint:#F3E1E6"><svg viewBox="0 0 24 24">{ICONS["pin"]}</svg></div>'
+            f'<div><b>Institusi</b><span>{INSTITUSI}</span></div></div>', unsafe_allow_html=True)
+        mp = (f'<iframe src="https://www.google.com/maps?q={MAP_Q}&output=embed" width="100%" height="300" style="border:0;border-radius:18px" '
+              'loading="lazy" referrerpolicy="no-referrer-when-downgrade" allowfullscreen></iframe>')
+        if hasattr(st, "iframe"):
+            st.iframe(mp, height=310)
+        else:
+            components.html(mp, height=310)
+        st.markdown(f'<a class="maplink" href="{MAP_URL}" target="_blank">Buka di Google Maps ↗</a>', unsafe_allow_html=True)
+
+    st.write("")
+    center_head("TIM", "Pengembang", "")
+    st.markdown('<div class="devs">' + "".join(
+        f'<div class="dev"><div class="av">{_initials(n)}</div><b>{n}</b><span>{INSTITUSI}</span></div>' for n in DEVS) + "</div>", unsafe_allow_html=True)
+
+
+FX_JS = """<script>
+(function(){
+ var w=window.parent,d=w.document;
+ var SEL='.icards>*,.fcards>*,.ccards>*,.kpis>*,.steps>*,.five>*,.tips>*,.sumrow>*,.mk,.how,.ch,.facts>*,.panel,table.t,.stepper,.foot .col';
+ try{if(w.__tapelIO)w.__tapelIO.disconnect();if(w.__tapelMO)w.__tapelMO.disconnect();}catch(e){}
+ var io=new w.IntersectionObserver(function(es){es.forEach(function(e){
+   if(e.isIntersecting){var el=e.target;el.classList.add('in');io.unobserve(el);
+     setTimeout(function(){el.classList.add('done')},1100);}});},{threshold:.1,rootMargin:'0px 0px -6% 0px'});
+ w.__tapelIO=io;
+ function scan(){d.querySelectorAll(SEL).forEach(function(el){
+   if(!el.classList.contains('rv')){
+     var i=el.parentNode?Array.prototype.indexOf.call(el.parentNode.children,el):0;
+     el.style.setProperty('--d',((i%6)*80)+'ms');el.classList.add('rv');}
+   if(!el.classList.contains('in'))io.observe(el);});}
+ var t=null;
+ function later(){if(t)return;t=w.requestAnimationFrame(function(){t=null;scan();});}
+ w.__tapelMO=new w.MutationObserver(later);
+ w.__tapelMO.observe(d.body,{childList:true,subtree:true});
+ scan();
+})();
+</script>"""
+
+
+# ------------------------------------------------------------------ jalankan halaman terpilih
+render_topbar()
+_page = st.session_state["nav"]
+_funcs = {"Pencarian": page_search, "Jenis": page_coll, "Cara Kerja": page_how, "Riset": page_perf, "Kontak": page_kontak}
+if _page == "Beranda":
+    page_home()
+else:
+    pagehead(_page)
+    with keyed_container("body"):
+        _funcs[_page]()
+footer()
+with keyed_container("fx"):
+    if hasattr(st, "iframe"):          # Streamlit baru: components.html sudah ditinggalkan
+        st.iframe(FX_JS, height=1)
+    else:
+        components.html(FX_JS, height=0)

@@ -1,10 +1,8 @@
+# Salin file ini ke  TuBes/.streamlit/config.toml  (ganti nama menjadi config.toml)
 [theme]
-base = "dark"
-primaryColor = "#D2A549"
-backgroundColor = "#101815"
-secondaryBackgroundColor = "#18231F"
-textColor = "#ECE6D6"
+base = "light"
+primaryColor = "#121828"
+backgroundColor = "#F1F3EE"
+secondaryBackgroundColor = "#E6EAE2"
+textColor = "#121828"
 font = "sans serif"
-
-[browser]
-gatherUsageStats = false
