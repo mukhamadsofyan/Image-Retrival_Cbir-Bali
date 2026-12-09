@@ -293,7 +293,26 @@ div[data-testid="stFileUploader"] section:hover{border-color:var(--m)}
 .cc img{transition:transform .5s ease}.cc:hover img{transform:scale(1.06)}
 .st-key-fx{height:0;overflow:hidden;margin:0;padding:0}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}.rv{opacity:1!important;transform:none!important}}
-@media (max-width:1000px){.st-key-topbar [data-testid="stHorizontalBlock"]{flex-wrap:wrap}}
+@media (max-width:1000px){
+  .st-key-topbar{padding:1rem 1.4rem}
+  .st-key-topbar .stButton>button{padding:.8rem .3rem!important}
+  .st-key-topbar .stButton>button p{font-size:.92rem}
+}
+@media (max-width:820px){table.t{display:block;overflow-x:auto;white-space:normal}table.t td,table.t th{min-width:110px}.katex-display{overflow-x:auto;overflow-y:hidden}}
+/* ---------- header di HP: baris 1 logo + tombol, baris 2 menu ---------- */
+@media (max-width:820px){
+  .st-key-topbar{padding:.7rem .9rem .5rem;min-height:0;display:block}
+  .st-key-topbar [data-testid="stHorizontalBlock"]{flex-wrap:wrap!important;gap:.15rem .1rem!important;align-items:center}
+  .st-key-topbar [data-testid="stColumn"]{min-width:0!important;width:auto!important;flex:1 1 calc(20% - .15rem)!important;order:3}
+  .st-key-topbar [data-testid="stColumn"]:first-child{flex:1 1 calc(100% - 8.6rem)!important;order:1}
+  .st-key-topbar [data-testid="stColumn"]:last-child{flex:0 0 8.4rem!important;order:2}
+  .brand{gap:.5rem}.brand svg{width:36px;height:36px}.brand b{font-size:1.5rem}.brand small{font-size:.5rem;letter-spacing:.2em;margin-top:.28rem}
+  .st-key-topbar .stButton>button{padding:.6rem .15rem!important;border-radius:8px!important}
+  .st-key-topbar .stButton>button p{font-size:.78rem}
+  .st-key-topbar .stButton>button:after{bottom:0}
+  .st-key-topbar .st-key-nav_cta .stButton>button{padding:.6rem .8rem!important}
+  .st-key-topbar .st-key-nav_cta .stButton>button p{font-size:.85rem}
+}
 </style>
 """
 st.markdown(CSS, unsafe_allow_html=True)
