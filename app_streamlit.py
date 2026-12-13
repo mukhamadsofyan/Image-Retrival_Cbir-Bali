@@ -551,11 +551,11 @@ def pagehead(page):
 def footer():
     st.markdown('<div class="poleng"></div>', unsafe_allow_html=True)
     with keyed_container("footer"):
-        st.markdown('<div class="foot"><div class="col"><b>Tapel</b>Pencarian topeng Bali berbasis isi citra. Tidak ada model yang dilatih; '
-                    'label hanya dipakai sebagai kunci jawaban saat evaluasi.</div>'
+        st.markdown('<div class="foot"><div class="col"><b>Tapel</b>Pencarian topeng Bali berbasis isi citra. Model dilatih pada data latih, bobot fitur '
+                    'dipilih lewat data validasi, dan kinerjanya diukur pada data uji.</div>'
                     f'<div class="col">{idr(model.meta["n_gallery"])} citra koleksi<br>{len(model.meta["classes"])} jenis topeng<br>'
                     f'{len(BLOCKS)} fitur visual: warna, garis, siluet, tekstur</div>'
-                    '<div class="copy">Hasil pencarian adalah perkiraan berdasarkan kemiripan visual. Keterangan karakter topeng sebaiknya dicek ke rujukan budaya.</div></div>',
+                    '<div class="copy">Hasil pencarian adalah perkiraan berdasarkan kemiripan visual.</div></div>',
                     unsafe_allow_html=True)
 
 
@@ -964,7 +964,7 @@ def page_perf():
         return
     S = P["scenarios"]
     s2, s2b = S.get("s2_praproses_penuh") or {}, S.get("s2b_praproses_otomatis") or {}
-    section("Seberapa baik modelnya?", "Angka berikut dibaca langsung dari hasil evaluasi notebook pada data uji. Label hanya dipakai sebagai kunci jawaban, tidak ada model yang dilatih.")
+    section("Seberapa baik modelnya?", "Angka berikut dibaca langsung dari hasil evaluasi notebook pada data uji. Model dilatih pada data latih, lalu diukur pada data uji.")
     fd = P["feedback_diff"]
     cards = []
     if s2.get("model2"):
@@ -1073,7 +1073,9 @@ def page_coll():
 # ------------------------------------------------------------------ halaman: kontak
 MAIL_TO = "sofyan35142@webmail.umm.ac.id"
 INSTITUSI = "Universitas Muhammadiyah Malang"
-DEVS = ["Mukhamad Sofyan", "Rizqullah Zuhayr Alfito Khan", "Luqmanul Hakim"]
+DEVS = [("Mukhamad Sofyan", "202310370311135"),
+        ("Rizqullah Zuhayr Alfito Khan", "202310370311124"),
+        ("Luqmanul Hakim", "202310370311141")]
 MAP_Q = "Universitas+Muhammadiyah+Malang+Kampus+3"
 MAP_URL = f"https://www.google.com/maps/search/?api=1&query={MAP_Q}"
 
@@ -1116,7 +1118,7 @@ def page_kontak():
     st.write("")
     center_head("TIM", "Pengembang", "")
     st.markdown('<div class="devs">' + "".join(
-        f'<div class="dev"><div class="av">{_initials(n)}</div><b>{n}</b><span>{INSTITUSI}</span></div>' for n in DEVS) + "</div>", unsafe_allow_html=True)
+        f'<div class="dev"><div class="av">{_initials(n)}</div><b>{n}</b><span>NIM {nim}<br>{INSTITUSI}</span></div>' for n, nim in DEVS) + "</div>", unsafe_allow_html=True)
 
 
 FX_JS = """<script>
