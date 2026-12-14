@@ -71,6 +71,8 @@ html,body,[class*="css"],.stApp{font-family:'Schibsted Grotesk',system-ui,sans-s
 .disp,.sect,.ch .t,.ph .tt,.hero-h{font-family:'Bricolage Grotesque','Schibsted Grotesk',sans-serif;font-weight:800;letter-spacing:-.02em}
 
 /* ---------- header: logo kiri, menu tengah, tombol pil kanan ---------- */
+/* sticky dipasang di pembungkus Streamlit; kalau hanya di .st-key-topbar, header ikut tergulung */
+[data-testid="stLayoutWrapper"]:has(>.st-key-topbar){position:sticky;top:0;z-index:999}
 .st-key-topbar{position:sticky;top:0;z-index:999;background:#6E1B30;padding:1.1rem clamp(1.2rem,6vw,9rem);min-height:98px;display:flex;align-items:center;box-shadow:0 2px 12px rgba(67,16,31,.3)}
 .st-key-topbar>div{width:100%}
 .st-key-topbar [data-testid="stHorizontalBlock"]{width:100%;align-items:center;flex-wrap:nowrap;gap:.3rem}
@@ -277,7 +279,7 @@ div[data-testid="stFileUploader"] section:hover{border-color:var(--m)}
 .hero-h{animation:up .8s .12s both}
 .hero-p{animation:up .8s .24s both}
 .facts{animation:up .8s .38s both}
-.st-key-pagehead,.st-key-body{animation:up .5s both}
+.st-key-pagehead>*,.st-key-body>*{animation:up .5s backwards}
 .vis-circle{animation:ring 5s ease-in-out infinite}
 .vis-mask{animation:floaty 6s ease-in-out infinite}
 .lens{animation:floaty 5s ease-in-out -2s infinite}
@@ -313,6 +315,26 @@ div[data-testid="stFileUploader"] section:hover{border-color:var(--m)}
   .st-key-topbar .st-key-nav_cta .stButton>button{padding:.6rem .8rem!important}
   .st-key-topbar .st-key-nav_cta .stButton>button p{font-size:.85rem}
 }
+/* ---------- animasi header ---------- */
+@keyframes turun{from{opacity:0;transform:translateY(-14px)}to{opacity:1;transform:none}}
+@keyframes goyang{0%,100%{transform:rotate(0)}25%{transform:rotate(-10deg)}60%{transform:rotate(8deg)}80%{transform:rotate(-3deg)}}
+.st-key-topbar>*{animation:turun .6s cubic-bezier(.2,.75,.25,1) backwards}
+.st-key-topbar{transition:padding .3s ease,min-height .3s ease,box-shadow .3s ease}
+.brand svg{transition:width .3s ease,height .3s ease}
+.st-key-topbar .brand:hover svg{animation:goyang .8s ease}
+.st-key-topbar .stButton>button{transition:background .2s,transform .2s ease,box-shadow .2s ease}
+.st-key-topbar .stButton>button:hover{transform:translateY(-2px)}
+.st-key-topbar .stButton>button:active{transform:scale(.95)}
+.st-key-topbar .stButton>button:hover:after{transform:scaleX(.5)}
+.st-key-topbar .stButton>button[kind="primary"]:hover:after,.st-key-topbar .stButton>button[data-testid="stBaseButton-primary"]:hover:after{transform:scaleX(1)}
+.st-key-topbar .st-key-nav_cta .stButton>button{overflow:hidden}
+.st-key-topbar .st-key-nav_cta .stButton>button:hover{box-shadow:0 8px 20px rgba(0,0,0,.28)!important}
+.st-key-topbar .st-key-nav_cta .stButton>button:before{content:"";position:absolute;top:0;bottom:0;left:-60%;width:40%;
+  background:linear-gradient(100deg,transparent,rgba(242,193,78,.55),transparent);transform:skewX(-20deg);transition:left .5s ease}
+.st-key-topbar .st-key-nav_cta .stButton>button:hover:before{left:130%}
+/* saat halaman digulir, header mengecil */
+body[data-gulir] .st-key-topbar{min-height:68px;padding-top:.45rem;padding-bottom:.45rem;box-shadow:0 2px 8px rgba(67,16,31,.25)}
+body[data-gulir] .st-key-topbar .brand svg{width:36px;height:36px}
 </style>
 """
 st.markdown(CSS, unsafe_allow_html=True)
@@ -412,6 +434,7 @@ def how(text):
 
 def goto(page):
     st.session_state["nav"] = page
+    st.session_state["_nav_count"] = st.session_state.get("_nav_count", 0) + 1
 
 
 def keyed_container(key, **kw):
@@ -555,7 +578,7 @@ def footer():
                     'dipilih lewat data validasi, dan kinerjanya diukur pada data uji.</div>'
                     f'<div class="col">{idr(model.meta["n_gallery"])} citra koleksi<br>{len(model.meta["classes"])} jenis topeng<br>'
                     f'{len(BLOCKS)} fitur visual: warna, garis, siluet, tekstur</div>'
-                    '<div class="copy">Hasil pencarian adalah perkiraan berdasarkan kemiripan visual.</div></div>',
+                    '<div class="copy">Hasil pencarian adalah perkiraan berdasarkan kemiripan visual. Keterangan karakter topeng sebaiknya dicek ke rujukan budaya.</div></div>',
                     unsafe_allow_html=True)
 
 
@@ -1140,8 +1163,31 @@ FX_JS = """<script>
  w.__tapelMO=new w.MutationObserver(later);
  w.__tapelMO.observe(d.body,{childList:true,subtree:true});
  scan();
+ /* header mengecil saat digulir; dua batas berbeda supaya tidak berkedip */
+ if(w.__tapelGulir)d.removeEventListener('scroll',w.__tapelGulir,true);
+ w.__tapelGulir=function(e){var m=e.target;if(!m||!m.matches||!m.matches('[data-testid="stMain"]'))return;
+   if(m.scrollTop>80)d.body.setAttribute('data-gulir','1');else if(m.scrollTop<20)d.body.removeAttribute('data-gulir');};
+ d.addEventListener('scroll',w.__tapelGulir,true);
 })();
 </script>"""
+
+
+def scroll_top():
+    """Setiap pindah halaman lewat tombol, kembali ke paling atas."""
+    n = st.session_state.get("_nav_count", 0)
+    if not n:
+        return
+    # nomor urut membuat isi skrip berubah, sehingga dijalankan lagi pada tiap perpindahan
+    js = (f"<script>/* {n} */var d=window.parent.document;"
+          "var m=d.querySelector('[data-testid=\\\"stMain\\\"]');if(m)m.scrollTo(0,0);window.parent.scrollTo(0,0);"
+          "d.body.removeAttribute('data-gulir');"
+          "if(!window.parent.matchMedia('(prefers-reduced-motion:reduce)').matches)"
+          "d.querySelectorAll('.st-key-hero>*,.st-key-pagehead>*,.st-key-body>*').forEach(function(el){"
+          "el.animate([{opacity:0,transform:'translateY(24px)'},{opacity:1,transform:'none'}],{duration:500,easing:'ease-out'});});</script>")
+    if hasattr(st, "iframe"):
+        st.iframe(js, height=1)
+    else:
+        components.html(js, height=0)
 
 
 # ------------------------------------------------------------------ jalankan halaman terpilih
@@ -1160,3 +1206,4 @@ with keyed_container("fx"):
         st.iframe(FX_JS, height=1)
     else:
         components.html(FX_JS, height=0)
+    scroll_top()
