@@ -339,6 +339,157 @@ body[data-gulir] .st-key-topbar .brand svg{width:36px;height:36px}
 """
 st.markdown(CSS, unsafe_allow_html=True)
 
+# ---- animasi tambahan dan tampilan hasil (dulu tapel_fx.py)
+EXTRA_CSS = """
+<style>
+/* ======================= HERO: partikel, teks berkilau ======================= */
+.st-key-hero{position:relative;overflow:hidden}
+.st-key-hero>*{position:relative;z-index:1}
+.st-key-hero:before,.st-key-hero:after{content:"";position:absolute;border-radius:50%;pointer-events:none;z-index:0}
+.st-key-hero:before{width:320px;height:320px;left:-90px;top:-110px;background:radial-gradient(circle,rgba(242,193,78,.20),transparent 68%);animation:drift 14s ease-in-out infinite}
+.st-key-hero:after{width:260px;height:260px;right:6%;bottom:12%;background:radial-gradient(circle,rgba(255,255,255,.10),transparent 68%);animation:drift 11s ease-in-out -4s infinite reverse}
+@keyframes drift{0%,100%{transform:translate(0,0) scale(1)}50%{transform:translate(40px,28px) scale(1.15)}}
+.hero-h span{background:linear-gradient(100deg,#F2C14E 20%,#FFF1BF 45%,#F2C14E 70%);background-size:220% 100%;
+  -webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;color:transparent!important;animation:kilau 5s linear infinite}
+@keyframes kilau{to{background-position:-220% 0}}
+.chip{backdrop-filter:blur(4px)}
+.chip i{animation:denyut 2s ease-in-out infinite}
+@keyframes denyut{0%,100%{transform:scale(1);opacity:1}50%{transform:scale(1.5);opacity:.6}}
+
+/* ======================= BILAH PROGRES GULIR ======================= */
+#tapel-prog{position:fixed;left:0;top:0;height:3px;width:0;background:linear-gradient(90deg,#F2C14E,#fff,#F2C14E);z-index:1001;
+  box-shadow:0 0 10px rgba(242,193,78,.8);transition:width .12s linear;pointer-events:none}
+
+/* ======================= KARTU UMUM: sorot kursor + angkat ======================= */
+.mk,.icard,.fc,.cc,.kpi{position:relative}
+.icard:after,.fc:after,.cc:after,.kpi:after,.mk:after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;opacity:0;transition:opacity .3s;
+  background:radial-gradient(240px circle at var(--mx,50%) var(--my,50%),rgba(242,193,78,.22),transparent 70%)}
+.icard:hover:after,.fc:hover:after,.cc:hover:after,.kpi:hover:after,.mk:hover:after{opacity:1}
+.icon{transition:transform .35s cubic-bezier(.3,1.6,.5,1)}
+.icard:hover .icon{transform:rotate(-8deg) scale(1.12)}
+.fc .vis{transition:transform .35s ease}.fc:hover .vis{transform:scale(1.04)}
+.fc .vis.pal5 i{transition:flex .35s ease}.fc .vis.pal5 i:hover{flex:2.2}
+.dev .av{transition:transform .4s cubic-bezier(.3,1.6,.5,1)}.dev:hover .av{transform:scale(1.12) rotate(-6deg)}
+.dev,.kcard{transition:transform .25s ease,box-shadow .25s ease}.dev:hover,.kcard:hover{transform:translateY(-5px);box-shadow:0 16px 34px rgba(67,16,31,.14)}
+
+/* ======================= JUDUL BAGIAN ======================= */
+.sect{position:relative;display:inline-block}
+.sect:after{content:"";position:absolute;left:0;bottom:-6px;height:4px;width:46px;border-radius:3px;background:var(--gold);animation:garis .8s .2s cubic-bezier(.2,.75,.25,1) backwards}
+@keyframes garis{from{width:0}}
+.how{transition:transform .25s ease,box-shadow .25s ease}.how:hover{transform:translateX(4px);box-shadow:0 8px 22px rgba(67,16,31,.08)}
+
+/* ======================= STEPPER ======================= */
+.sp{transition:all .3s ease}
+.sp.on b{box-shadow:0 0 0 0 rgba(110,27,48,.5)}
+.sp.on:last-of-type b,.sp.on:nth-last-child(1) b{animation:ping 2s infinite}
+@keyframes ping{70%{box-shadow:0 0 0 9px rgba(110,27,48,0)}100%{box-shadow:0 0 0 0 rgba(110,27,48,0)}}
+
+/* ======================= UNGGAH FOTO ======================= */
+div[data-testid="stFileUploader"] section{transition:transform .3s ease,border-color .3s,box-shadow .3s;animation:napas 3.2s ease-in-out infinite}
+div[data-testid="stFileUploader"] section:hover{transform:translateY(-3px);box-shadow:0 14px 34px rgba(110,27,48,.14);animation:none}
+@keyframes napas{0%,100%{border-color:#CDB9BF}50%{border-color:#6E1B30;box-shadow:0 0 0 6px rgba(110,27,48,.06)}}
+.tip{transition:transform .25s ease,background .25s ease}.tip:hover{transform:translateY(-4px);background:#F3E1E6}
+
+/* ======================= TIGA PANEL "CARA SISTEM MEMBACA" ======================= */
+.five figure{position:relative;transition:transform .3s ease}
+.five figure:hover{transform:translateY(-6px)}
+.five .pic{box-shadow:0 8px 22px rgba(67,16,31,.10);transition:box-shadow .3s ease,transform .4s ease}
+.five figure:hover .pic{box-shadow:0 16px 34px rgba(67,16,31,.22);transform:scale(1.03)}
+.five.rv.in figure{animation:muncul .6s cubic-bezier(.2,.75,.25,1) backwards}
+.five.rv.in figure:nth-child(2){animation-delay:.12s}.five.rv.in figure:nth-child(3){animation-delay:.24s}
+.five.rv.in figure:nth-child(4){animation-delay:.36s}.five.rv.in figure:nth-child(5){animation-delay:.48s}
+@keyframes muncul{from{opacity:0;transform:translateY(22px) scale(.92)}}
+.pal i{transform-origin:left;transition:transform .9s cubic-bezier(.2,.75,.25,1)}
+.panel.rv:not(.in) .pal i{transform:scaleX(0)}
+.pal i:nth-child(2){transition-delay:.1s}.pal i:nth-child(3){transition-delay:.2s}.pal i:nth-child(4){transition-delay:.3s}.pal i:nth-child(5){transition-delay:.4s}
+
+/* ======================= RINGKASAN HASIL (3 KARTU) ======================= */
+.sc{transition:transform .3s ease,box-shadow .3s ease}
+.sc.big{background:linear-gradient(135deg,#43101F,#7C2139,#5A1527);background-size:200% 200%;animation:aliran 9s ease infinite;position:relative;overflow:hidden}
+.sc.big:before{content:"";position:absolute;right:-50px;top:-50px;width:180px;height:180px;border-radius:50%;
+  background:radial-gradient(circle,rgba(242,193,78,.35),transparent 70%);animation:drift 8s ease-in-out infinite}
+@keyframes aliran{0%,100%{background-position:0 50%}50%{background-position:100% 50%}}
+.sc.big .vname{background:linear-gradient(100deg,#fff 30%,#FFE59A 50%,#fff 70%);background-size:220% 100%;
+  -webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;animation:kilau 6s linear infinite}
+.sc.big .vname,.sc.big .lb,.sc.big .cap,.sc.big .conf{position:relative;z-index:1}
+.conf i{transform-origin:left;transition:transform 1.2s cubic-bezier(.2,.75,.25,1) .3s;position:relative;overflow:hidden}
+.conf i:after{content:"";position:absolute;inset:0;background:linear-gradient(100deg,transparent,rgba(255,255,255,.7),transparent);transform:translateX(-100%);animation:sapu 2.6s ease-in-out 1.5s infinite}
+@keyframes sapu{to{transform:translateX(100%)}}
+.sc.rv:not(.in) .conf i{transform:scaleX(0)}
+.bestrow img{transition:transform .4s ease;box-shadow:0 8px 20px rgba(67,16,31,.18)}.sc:hover .bestrow img{transform:scale(1.08) rotate(-2deg)}
+.bar i{transition:width .5s cubic-bezier(.2,.75,.25,1)}
+
+/* ======================= KARTU HASIL (10 TOPENG) ======================= */
+.mk{border-radius:18px;transition:transform .3s cubic-bezier(.2,.75,.25,1),box-shadow .3s ease,border-color .3s ease}
+.mk-img{overflow:hidden;background:linear-gradient(160deg,#F7F1F1,#ECE3E4)}
+.mk-img img{transition:transform .6s cubic-bezier(.2,.75,.25,1)}
+.mk:hover .mk-img img{transform:scale(1.09)}
+.mk-img:before{content:"";position:absolute;inset:0;z-index:1;pointer-events:none;
+  background:linear-gradient(110deg,transparent 35%,rgba(255,255,255,.55) 50%,transparent 65%);transform:translateX(-120%);transition:transform .8s ease}
+.mk:hover .mk-img:before{transform:translateX(120%)}
+.mk-rank{z-index:2;box-shadow:0 4px 12px rgba(0,0,0,.28);font-size:.85rem;min-width:30px;height:30px}
+.mk.in .mk-rank{animation:pop .6s cubic-bezier(.3,1.7,.5,1) .35s backwards}
+@keyframes pop{from{transform:scale(0) rotate(-90deg)}}
+.mk-name{font-size:1.02rem}
+.mk-bar{height:6px;background:#EFE8E9}
+.mk-bar i{transform-origin:left;transition:transform 1s cubic-bezier(.2,.75,.25,1) .35s;
+  background:linear-gradient(90deg,#E0A526,#F6CC63);border-radius:4px}
+.mk.rv:not(.in) .mk-bar i{transform:scaleX(0)}
+.mk-score{font-weight:600}
+.mk-score span:first-child{color:var(--ink);font-variant-numeric:tabular-nums}
+.mk-score span:last-child{background:var(--soft);padding:.1rem .5rem;border-radius:999px}
+
+/* peringkat 1: bingkai emas berdenyut + pita */
+.mk.top{border-color:transparent;background:linear-gradient(#fff,#fff) padding-box,linear-gradient(135deg,#F2C14E,#FFF1BF,#E0A526,#F2C14E) border-box;
+  border:2px solid transparent;box-shadow:0 10px 30px rgba(224,165,38,.35);animation:emas 3s ease-in-out infinite}
+@keyframes emas{0%,100%{box-shadow:0 10px 30px rgba(224,165,38,.30)}50%{box-shadow:0 14px 40px rgba(224,165,38,.58)}}
+.mk.top .mk-img:after{content:"TERMIRIP";position:absolute;right:8px;top:8px;z-index:2;background:linear-gradient(135deg,#F2C14E,#E0A526);color:#2A1A05;
+  font-size:.62rem;font-weight:800;letter-spacing:.12em;padding:.28rem .6rem;border-radius:999px;box-shadow:0 4px 12px rgba(0,0,0,.25)}
+.mk.top .mk-rank{animation:pop .6s cubic-bezier(.3,1.7,.5,1) .35s backwards,denyut 2s ease-in-out 1s infinite}
+
+/* kartu yang dicentang "Mirip" ikut menyala */
+div[data-testid="stColumn"]:has(input[type="checkbox"]:checked) .mk{border-color:#1FA29A;box-shadow:0 0 0 3px rgba(31,162,154,.28),0 12px 28px rgba(31,162,154,.18);transform:translateY(-3px)}
+div[data-testid="stColumn"]:has(input[type="checkbox"]:checked) .mk-img:after{content:"✓ MIRIP";position:absolute;right:8px;top:8px;z-index:2;
+  background:#1FA29A;color:#fff;font-size:.62rem;font-weight:800;letter-spacing:.1em;padding:.28rem .6rem;border-radius:999px;animation:pop .35s cubic-bezier(.3,1.7,.5,1)}
+div[data-testid="stCheckbox"]{margin-top:.35rem}
+div[data-testid="stCheckbox"] label{background:var(--soft);border:1px solid var(--line);border-radius:999px;padding:.3rem .8rem;width:100%;
+  justify-content:center;cursor:pointer;transition:all .2s ease}
+div[data-testid="stCheckbox"] label:hover{border-color:#1FA29A;background:#EAF7F6}
+div[data-testid="stCheckbox"] label:has(input:checked){background:#1FA29A;border-color:#1FA29A}
+div[data-testid="stCheckbox"] label:has(input:checked) p{color:#fff;font-weight:700}
+
+/* ======================= TOMBOL ======================= */
+.stButton>button,.stDownloadButton>button{transition:transform .2s ease,box-shadow .2s ease,background .2s,border-color .2s,color .2s}
+.stButton>button:hover,.stDownloadButton>button:hover{transform:translateY(-2px);box-shadow:0 8px 20px rgba(67,16,31,.16)}
+.stButton>button:active,.stDownloadButton>button:active{transform:scale(.96)}
+.st-key-body .stButton>button[kind="primary"],.st-key-body button[data-testid="stBaseButton-primary"]{animation:cahaya 2.6s ease-in-out infinite}
+@keyframes cahaya{0%,100%{box-shadow:0 0 0 0 rgba(110,27,48,.40)}50%{box-shadow:0 0 0 9px rgba(110,27,48,0)}}
+
+/* ======================= TAB, GRAFIK, TABEL ======================= */
+.stTabs [data-baseweb="tab-panel"]{animation:up .5s cubic-bezier(.2,.75,.25,1) backwards}
+[data-testid="stPlotlyChart"]{animation:up .7s cubic-bezier(.2,.75,.25,1) backwards}
+[data-testid="stExpander"]{transition:box-shadow .25s ease,border-color .25s ease}[data-testid="stExpander"]:hover{border-color:var(--m);box-shadow:0 8px 22px rgba(67,16,31,.08)}
+table.t tr{transition:background .2s}table.t tr:hover td{background:#FBF4F5}
+[data-testid="stSpinner"] svg,[data-testid="stSpinner"] i{color:var(--m)}
+
+/* ======================= ANGKA KPI ======================= */
+.kpi b,.facts b,.mk-score span:first-child{font-variant-numeric:tabular-nums}
+
+@media (max-width:820px){.mk.top .mk-img:after{font-size:.55rem;padding:.2rem .45rem}}
+@media (prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important}
+  .mk.rv:not(.in) .mk-bar i,.sc.rv:not(.in) .conf i,.panel.rv:not(.in) .pal i{transform:none!important}}
+/* ======================= PERBAIKAN: footer bocor (celah putih di bawah) ======================= */
+[data-testid="stLayoutWrapper"]:has(>.st-key-fx),.st-key-fx{position:absolute!important;left:0;bottom:0;width:0!important;height:0!important;margin:0!important;padding:0!important;overflow:hidden!important;border:0!important}
+.st-key-fx *{margin:0!important;padding:0!important}
+[data-testid="stMain"],[data-testid="stMainBlockContainer"],.main,section.main{padding-bottom:0!important;margin-bottom:0!important}
+[data-testid="stMainBlockContainer"]{min-height:0!important}
+[data-testid="stBottom"],[data-testid="stBottomBlockContainer"]{display:none!important}
+.st-key-footer{margin:0!important}
+[data-testid="stLayoutWrapper"]:has(>.st-key-footer),[data-testid="stElementContainer"]:has(.poleng){margin:0!important;padding:0!important}
+</style>
+"""
+st.markdown(EXTRA_CSS, unsafe_allow_html=True)
+
 
 # ------------------------------------------------------------------ model dan pembantu
 @st.cache_resource(show_spinner="Memuat model ...")
@@ -1172,6 +1323,58 @@ FX_JS = """<script>
 </script>"""
 
 
+EXTRA_JS = """<script>
+(function(){
+ var w=window.parent,d=w.document;
+ var reduce=w.matchMedia('(prefers-reduced-motion:reduce)').matches;
+
+ /* ---- bilah progres gulir ---- */
+ var old=d.getElementById('tapel-prog');if(old)old.remove();
+ var bar=d.createElement('div');bar.id='tapel-prog';d.body.appendChild(bar);
+ if(w.__tapelProg)d.removeEventListener('scroll',w.__tapelProg,true);
+ w.__tapelProg=function(e){var m=e.target;if(!m||!m.matches||!m.matches('[data-testid="stMain"]'))return;
+   var h=m.scrollHeight-m.clientHeight;bar.style.width=(h>0?100*m.scrollTop/h:0)+'%';};
+ d.addEventListener('scroll',w.__tapelProg,true);
+
+ /* ---- sorot kursor pada kartu ---- */
+ if(w.__tapelPM)d.removeEventListener('pointermove',w.__tapelPM,true);
+ w.__tapelPM=function(e){var c=e.target.closest&&e.target.closest('.mk,.icard,.fc,.cc,.kpi');if(!c)return;
+   var r=c.getBoundingClientRect();c.style.setProperty('--mx',(e.clientX-r.left)+'px');c.style.setProperty('--my',(e.clientY-r.top)+'px');};
+ d.addEventListener('pointermove',w.__tapelPM,true);
+
+ /* ---- hitung naik pada angka ---- */
+ function fmt(v,dec,thou){var s=v.toFixed(dec);var p=s.split('.');
+   if(thou)p[0]=p[0].replace(/\\B(?=(\\d{3})+(?!\\d))/g,'.');return dec?p[0]+','+p[1]:p[0];}
+ function ease(t){return 1-Math.pow(1-t,3);}
+ function count(el){
+   if(el.getAttribute('data-cu'))return;el.setAttribute('data-cu','1');if(reduce)return;
+   var t=el.textContent.trim(),pre='',post='',num,dec=0,thou=false,dot=false,m;
+   if((m=t.match(/^skor (-?\\d+)\\.(\\d+)$/))){pre='skor ';num=parseFloat(m[1]+'.'+m[2]);dec=m[2].length;dot=true;}
+   else if((m=t.match(/^([+\\-]?)([\\d.]+)(?:,(\\d+))?(%?)$/))){
+     pre=m[1]==='-'?'-':(m[1]==='+'?'+':'');post=m[4];thou=m[2].indexOf('.')>-1&&!m[3];
+     num=parseFloat(m[2].replace(/\\./g,'')+(m[3]?'.'+m[3]:''));dec=m[3]?m[3].length:0;}
+   else return;
+   if(isNaN(num))return;
+   var t0=null,dur=1100;
+   function out(v){var s=dot?v.toFixed(dec):fmt(v,dec,thou);return pre+s+post;}
+   function step(ts){if(t0===null)t0=ts;var p=Math.min((ts-t0)/dur,1);el.textContent=out(num*ease(p));
+     if(p<1)w.requestAnimationFrame(step);else el.textContent=out(num);}
+   el.textContent=out(0);w.requestAnimationFrame(step);
+ }
+ try{if(w.__tapelCU)w.__tapelCU.disconnect();if(w.__tapelCM)w.__tapelCM.disconnect();}catch(e){}
+ var cio=new w.IntersectionObserver(function(es){es.forEach(function(e){
+   if(e.isIntersecting){cio.unobserve(e.target);count(e.target);}});},{threshold:.4});
+ w.__tapelCU=cio;
+ function scan(){d.querySelectorAll('.kpi b,.facts b,.mk-score span:first-child').forEach(function(el){
+   if(!el.getAttribute('data-cu')&&!el.getAttribute('data-cw')){el.setAttribute('data-cw','1');cio.observe(el);}});}
+ var tt=null;
+ w.__tapelCM=new w.MutationObserver(function(){if(tt)return;tt=w.requestAnimationFrame(function(){tt=null;scan();});});
+ w.__tapelCM.observe(d.body,{childList:true,subtree:true});
+ scan();
+})();
+</script>"""
+
+
 def scroll_top():
     """Setiap pindah halaman lewat tombol, kembali ke paling atas."""
     n = st.session_state.get("_nav_count", 0)
@@ -1206,4 +1409,8 @@ with keyed_container("fx"):
         st.iframe(FX_JS, height=1)
     else:
         components.html(FX_JS, height=0)
+    if hasattr(st, "iframe"):
+        st.iframe(EXTRA_JS, height=1)
+    else:
+        components.html(EXTRA_JS, height=0)
     scroll_top()
